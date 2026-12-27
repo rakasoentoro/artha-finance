@@ -140,7 +140,11 @@ export function getRpConfig(request: Request): { rpID: string; expectedOrigin: s
   };
 }
 
+const ensuredDbs = new WeakSet<D1DatabaseLike>();
+
 export async function ensureAuthTables(db: D1DatabaseLike): Promise<void> {
+  if (ensuredDbs.has(db)) return;
+
   await db
     .prepare(
       `CREATE TABLE IF NOT EXISTS family_auth_config (
@@ -221,6 +225,10 @@ export async function ensureAuthTables(db: D1DatabaseLike): Promise<void> {
         name TEXT NOT NULL,
         password_hash TEXT NOT NULL,
         password_salt TEXT NOT NULL,
+        pin_hash TEXT,
+        pin_salt TEXT,
+        avatar_url TEXT,
+        google_sub TEXT,
         family_id TEXT NOT NULL,
         member_id TEXT NOT NULL,
         role TEXT NOT NULL DEFAULT 'owner',
@@ -231,10 +239,29 @@ export async function ensureAuthTables(db: D1DatabaseLike): Promise<void> {
     .bind()
     .run();
 
+  const colsRes = await db
+    .prepare('PRAGMA table_info(users)')
+    .bind()
+    .all<{ name: string }>();
+  const existingCols = new Set((colsRes.results ?? []).map((c) => c.name));
+  const requiredUserCols = ['pin_hash', 'pin_salt', 'avatar_url', 'google_sub'] as const;
+
+  for (const col of requiredUserCols) {
+    if (!existingCols.has(col)) {
+      try {
+        await db.prepare(`ALTER TABLE users ADD COLUMN ${col} TEXT`).bind().run();
+      } catch {
+        // Ignore duplicate-column races during concurrent cold starts
+      }
+    }
+  }
+
   await db
     .prepare('CREATE INDEX IF NOT EXISTS idx_users_family_id ON users(family_id)')
     .bind()
     .run();
+
+  ensuredDbs.add(db);
 }
 
 export async function getOrCreateAuthConfig(db: D1DatabaseLike): Promise<AuthConfigRow> {
