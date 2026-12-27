@@ -18,6 +18,7 @@ import {
 import { CategoryIcon } from '../components/IconResolver';
 import { ModalDialog } from '../components/ModalDialog';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { CurrencyInput } from '../components/CurrencyInput';
 
 export function BudgetsPage() {
   const { state, upsertBudget, deleteBudget } = useFinance();
@@ -28,7 +29,7 @@ export function BudgetsPage() {
   const [confirmDelete, setConfirmDelete] = useState<Budget | null>(null);
 
   const [categoryId, setCategoryId] = useState('');
-  const [monthlyLimit, setMonthlyLimit] = useState('');
+  const [monthlyLimit, setMonthlyLimit] = useState<number | ''>('');
   const [alertThreshold, setAlertThreshold] = useState('80');
   const [submitted, setSubmitted] = useState(false);
 
@@ -77,7 +78,7 @@ export function BudgetsPage() {
     const firstUnused = expenseCategories.find((c) => !usedIds.has(c.id)) ?? expenseCategories[0];
     setEditing(null);
     setCategoryId(firstUnused?.id ?? '');
-    setMonthlyLimit('1000000');
+    setMonthlyLimit(1000000);
     setAlertThreshold('80');
     setSubmitted(false);
     setModalOpen(true);
@@ -86,7 +87,7 @@ export function BudgetsPage() {
   const openEdit = (b: Budget) => {
     setEditing(b);
     setCategoryId(b.categoryId);
-    setMonthlyLimit(String(b.monthlyLimit));
+    setMonthlyLimit(b.monthlyLimit);
     setAlertThreshold(String(Math.round(b.alertThreshold * 100)));
     setSubmitted(false);
     setModalOpen(true);
@@ -95,7 +96,7 @@ export function BudgetsPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
-    const parsedLimit = Number(monthlyLimit);
+    const parsedLimit = typeof monthlyLimit === 'number' ? monthlyLimit : 0;
     const parsedThreshold = Math.min(100, Math.max(50, Number(alertThreshold) || 80)) / 100;
     if (!categoryId || !Number.isFinite(parsedLimit) || parsedLimit <= 0) return;
 
@@ -317,15 +318,13 @@ export function BudgetsPage() {
               <label htmlFor="bdg-limit" className="field-label">
                 Batas Bulanan ({currency})
               </label>
-              <input
+              <CurrencyInput
                 id="bdg-limit"
-                type="number"
-                min="1"
+                currency={currency}
                 required
-                className="input mono-num"
                 value={monthlyLimit}
-                onChange={(e) => setMonthlyLimit(e.target.value)}
-                aria-invalid={submitted && (!Number(monthlyLimit) || Number(monthlyLimit) <= 0) ? 'true' : 'false'}
+                onChange={setMonthlyLimit}
+                aria-invalid={submitted && (!monthlyLimit || Number(monthlyLimit) <= 0) ? 'true' : 'false'}
               />
               <div className="error-msg">
                 <WarningCircle size={14} weight="fill" aria-hidden="true" />

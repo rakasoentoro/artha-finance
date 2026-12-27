@@ -21,11 +21,13 @@ import {
   getTodayYMD,
 } from '../utils/format';
 import { CategoryIcon } from '../components/IconResolver';
+import { BrandLogo } from '../components/BrandLogo';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 
 interface TransactionsPageProps {
   initialCategoryFilter?: string;
   onEditTransaction: (tx: Transaction) => void;
+  onViewReceipt?: (tx: Transaction) => void;
   onNewTransaction: () => void;
 }
 
@@ -34,6 +36,7 @@ type SortKey = 'date' | 'description' | 'amount';
 export function TransactionsPage({
   initialCategoryFilter = 'all',
   onEditTransaction,
+  onViewReceipt,
   onNewTransaction,
 }: TransactionsPageProps) {
   const { state, deleteTransaction, pushToast } = useFinance();
@@ -384,24 +387,43 @@ export function TransactionsPage({
                 return (
                   <tr key={tx.id}>
                     <th scope="row">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <div
-                          className="cat-avatar"
-                          style={{
-                            width: 34,
-                            height: 34,
-                            background: isTransfer
-                              ? 'var(--accent-blue-soft)'
-                              : `${cat?.color ?? '#64748B'}18`,
-                            color: isTransfer ? 'var(--accent-blue)' : (cat?.color ?? '#64748B'),
-                          }}
-                        >
-                          {isTransfer ? (
-                            <ArrowsLeftRight size={16} weight="duotone" aria-hidden="true" />
-                          ) : (
-                            <CategoryIcon name={cat?.icon ?? 'DotsThreeCircle'} size={16} />
-                          )}
-                        </div>
+                      <button
+                        type="button"
+                        onClick={() => (onViewReceipt ? onViewReceipt(tx) : onEditTransaction(tx))}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          textAlign: 'start',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 12,
+                          width: '100%',
+                        }}
+                      >
+                        <BrandLogo
+                          text={`${tx.merchant ?? ''} ${tx.description}`}
+                          size={36}
+                          fallback={
+                            <div
+                              className="cat-avatar"
+                              style={{
+                                width: 36,
+                                height: 36,
+                                background: isTransfer
+                                  ? 'var(--accent-blue-soft)'
+                                  : `${cat?.color ?? '#3F6F7D'}1A`,
+                                color: isTransfer ? 'var(--accent-blue)' : (cat?.color ?? 'var(--hero-teal)'),
+                              }}
+                            >
+                              {isTransfer ? (
+                                <ArrowsLeftRight size={16} weight="duotone" aria-hidden="true" />
+                              ) : (
+                                <CategoryIcon name={cat?.icon ?? 'DotsThreeCircle'} size={16} />
+                              )}
+                            </div>
+                          }
+                        />
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 600 }}>{tx.description}</div>
                           {(tx.merchant || tx.notes) && (
@@ -410,7 +432,7 @@ export function TransactionsPage({
                             </div>
                           )}
                         </div>
-                      </div>
+                      </button>
                     </th>
                     <td>
                       <span

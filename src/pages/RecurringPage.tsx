@@ -14,6 +14,9 @@ import { useFinance } from '../context/FinanceContext';
 import type { RecurrenceFrequency, RecurringItem } from '../types/finance';
 import { daysUntil, formatCurrency, formatDateID, getTodayYMD } from '../utils/format';
 import { CategoryIcon } from '../components/IconResolver';
+import { BrandLogo } from '../components/BrandLogo';
+import { CurrencyInput } from '../components/CurrencyInput';
+import { detectBrandKey } from '../data/brandCatalog';
 import { ModalDialog } from '../components/ModalDialog';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 
@@ -33,7 +36,7 @@ export function RecurringPage() {
 
   const [title, setTitle] = useState('');
   const [type, setType] = useState<'income' | 'expense'>('expense');
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState<number | ''>('');
   const [categoryId, setCategoryId] = useState('');
   const [accountId, setAccountId] = useState('');
   const [frequency, setFrequency] = useState<RecurrenceFrequency>('monthly');
@@ -90,7 +93,7 @@ export function RecurringPage() {
     setEditing(item);
     setTitle(item.title);
     setType(item.type);
-    setAmount(String(item.amount));
+    setAmount(item.amount);
     setCategoryId(item.categoryId);
     setAccountId(item.accountId);
     setFrequency(item.frequency);
@@ -225,15 +228,24 @@ export function RecurringPage() {
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 220, flex: '1 1 260px' }}>
-                  <div
-                    className="cat-avatar"
-                    style={{
-                      background: `${cat?.color ?? '#64748B'}18`,
-                      color: cat?.color ?? '#64748B',
-                    }}
-                  >
-                    <CategoryIcon name={cat?.icon ?? 'Repeat'} size={19} />
-                  </div>
+                  <BrandLogo
+                    brandKey={item.brandKey}
+                    text={item.title}
+                    size={40}
+                    fallback={
+                      <div
+                        className="cat-avatar"
+                        style={{
+                          width: 40,
+                          height: 40,
+                          background: `${cat?.color ?? '#3F6F7D'}1A`,
+                          color: cat?.color ?? 'var(--hero-teal)',
+                        }}
+                      >
+                        <CategoryIcon name={cat?.icon ?? 'Repeat'} size={19} />
+                      </div>
+                    }
+                  />
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <h3 style={{ fontSize: '0.9375rem', fontWeight: 700 }}>{item.title}</h3>
@@ -279,12 +291,13 @@ export function RecurringPage() {
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      className="btn btn-gold btn-sm"
+                      style={{ borderRadius: 999 }}
                       disabled={!item.active}
                       onClick={() => recordRecurringPayment(item.id)}
                     >
                       <CalendarCheck size={15} weight="bold" aria-hidden="true" />
-                      {item.type === 'income' ? 'Catat Terima' : 'Catat Bayar'}
+                      {item.type === 'income' ? 'Terima' : 'Bayar'}
                     </button>
                     <button
                       type="button"
@@ -364,16 +377,19 @@ export function RecurringPage() {
                 <label htmlFor="rec-title" className="field-label">
                   Nama Tagihan / Jadwal
                 </label>
-                <input
-                  id="rec-title"
-                  type="text"
-                  required
-                  className="input"
-                  placeholder="Internet Fiber, Gaji, Spotify..."
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  aria-invalid={submitted && !title.trim() ? 'true' : 'false'}
-                />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {detectBrandKey(title) && <BrandLogo text={title} size={34} />}
+                  <input
+                    id="rec-title"
+                    type="text"
+                    required
+                    className="input"
+                    placeholder="Netflix, YouTube, Internet, PLN..."
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    aria-invalid={submitted && !title.trim() ? 'true' : 'false'}
+                  />
+                </div>
                 <div className="error-msg">
                   <WarningCircle size={14} weight="fill" aria-hidden="true" />
                   <span>Nama jadwal wajib diisi.</span>
@@ -384,15 +400,13 @@ export function RecurringPage() {
                 <label htmlFor="rec-amount" className="field-label">
                   Nominal ({currency})
                 </label>
-                <input
+                <CurrencyInput
                   id="rec-amount"
-                  type="number"
-                  min="1"
+                  currency={currency}
                   required
-                  className="input mono-num"
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  aria-invalid={submitted && (!Number(amount) || Number(amount) <= 0) ? 'true' : 'false'}
+                  onChange={setAmount}
+                  aria-invalid={submitted && (typeof amount !== 'number' || amount <= 0) ? 'true' : 'false'}
                 />
                 <div className="error-msg">
                   <WarningCircle size={14} weight="fill" aria-hidden="true" />

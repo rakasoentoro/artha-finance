@@ -12,12 +12,15 @@ import {
 
 export const onRequestGet = async (context: PagesContext): Promise<Response> => {
   const db = context.env?.DB;
+  const googleClientId = context.env?.GOOGLE_CLIENT_ID?.trim() || null;
+
   if (!db) {
     return jsonResponse({
       cloudSyncAvailable: false,
       pinConfigured: false,
       hasUsers: false,
       hasPasskeys: false,
+      googleClientId,
       authenticated: false,
       authorized: false,
       memberId: null,
@@ -29,8 +32,7 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
   }
 
   try {
-    const config = await getOrCreateAuthConfig(db);
-    const pinConfigured = Boolean(config.pin_hash && config.pin_salt);
+    await getOrCreateAuthConfig(db);
 
     const countRow = await db
       .prepare('SELECT COUNT(*) as total FROM passkey_credentials')
@@ -48,9 +50,10 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
     if (!sessionRes.valid) {
       return jsonResponse({
         cloudSyncAvailable: true,
-        pinConfigured,
+        pinConfigured: false,
         hasUsers,
         hasPasskeys,
+        googleClientId,
         authenticated: false,
         authorized: false,
         memberId: null,
@@ -67,6 +70,8 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
       name: string;
       memberId: string;
       role: 'owner' | 'member';
+      avatarUrl: string | null;
+      hasPin: boolean;
     } | null = null;
     let activeFamilyId = sessionRes.session.familyId || DEFAULT_FAMILY_ID;
     let activeMemberId = sessionRes.session.memberId;
@@ -74,9 +79,16 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
 
     if (sessionRes.session.userId) {
       const dbUser = await db
-        .prepare('SELECT id, email, name, family_id, member_id, role FROM users WHERE id = ?')
+        .prepare(
+          'SELECT id, email, name, family_id, member_id, role, avatar_url, pin_hash, pin_salt FROM users WHERE id = ?'
+        )
         .bind(sessionRes.session.userId)
-        .first<Pick<UserRow, 'id' | 'email' | 'name' | 'family_id' | 'member_id' | 'role'>>();
+        .first<
+          Pick<
+            UserRow,
+            'id' | 'email' | 'name' | 'family_id' | 'member_id' | 'role' | 'avatar_url' | 'pin_hash' | 'pin_salt'
+          >
+        >();
 
       if (dbUser) {
         activeFamilyId = dbUser.family_id;
@@ -88,6 +100,8 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
           name: dbUser.name,
           memberId: dbUser.member_id,
           role: dbUser.role === 'member' ? 'member' : 'owner',
+          avatarUrl: dbUser.avatar_url ?? null,
+          hasPin: Boolean(dbUser.pin_hash && dbUser.pin_salt),
         };
       }
     }
@@ -99,15 +113,35 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
     );
     const connectedAccounts = await getFamilyConnectedAccounts(db, activeFamilyId);
 
+    const familyMemberIds = new Set(connectedAccounts.map((a) => a.memberId));
+    familyMemberIds.add(activeMemberId);
+
     const keysRes = await db
       .prepare(
         `SELECT id, member_id, member_name, device_name, credential_device_type, credential_backed_up, registered_at, last_used_at
          FROM passkey_credentials ORDER BY registered_at DESC`
       )
       .bind()
-      .all<Pick<PasskeyRow, 'id' | 'member_id' | 'member_name' | 'device_name' | 'credential_device_type' | 'credential_backed_up' | 'registered_at' | 'last_used_at'>>();
+      .all<
+        Pick<
+          PasskeyRow,
+          | 'id'
+          | 'member_id'
+          | 'member_name'
+          | 'device_name'
+          | 'credential_device_type'
+          | 'credential_backed_up'
+          | 'registered_at'
+          | 'last_used_at'
+        >
+      >();
 
-    const passkeys = (keysRes.results ?? []).map((row) => ({
+    const allKeys = keysRes.results ?? [];
+    const filteredKeys = userInfo
+      ? allKeys.filter((row) => familyMemberIds.has(row.member_id))
+      : allKeys;
+
+    const passkeys = filteredKeys.map((row) => ({
       id: row.id,
       memberId: row.member_id,
       memberName: row.member_name,
@@ -120,9 +154,10 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
 
     return jsonResponse({
       cloudSyncAvailable: true,
-      pinConfigured,
+      pinConfigured: Boolean(userInfo?.hasPin),
       hasUsers,
       hasPasskeys,
+      googleClientId,
       authenticated: true,
       authorized: true,
       memberId: activeMemberId,
@@ -143,4 +178,3 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
     );
   }
 };
-

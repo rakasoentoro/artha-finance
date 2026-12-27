@@ -1,13 +1,17 @@
 import {
-  checkRateLimit,
-  clearFailedAttempts,
+  checkRateLimitByKey,
+  clearFailedAttemptsByKey,
   createSessionCookie,
+  ensureAuthTables,
   getOrCreateAuthConfig,
+  isValidEmail,
   isValidSixDigitPin,
   jsonResponse,
-  recordFailedAttempt,
+  normalizeEmail,
+  recordFailedAttemptByKey,
   verifyPinHash,
   type PagesContext,
+  type UserRow,
 } from '../../lib/auth';
 
 export const onRequestPost = async (context: PagesContext): Promise<Response> => {
@@ -15,33 +19,56 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
   if (!db) return jsonResponse({ error: 'Database belum terhubung.' }, 503);
 
   try {
-    const config = await getOrCreateAuthConfig(db);
-    if (!config.pin_hash || !config.pin_salt) {
-      return jsonResponse({ error: 'PIN belum diatur. Silakan buat PIN keluarga terlebih dahulu.' }, 400);
+    await ensureAuthTables(db);
+    const body = (await context.request.json()) as {
+      email?: string;
+      pin?: string;
+    };
+
+    if (!isValidEmail(body?.email)) {
+      return jsonResponse({ error: 'Masukkan email akun Anda untuk login menggunakan PIN.' }, 400);
     }
 
-    const limit = await checkRateLimit(context.request, db);
+    if (!isValidSixDigitPin(body?.pin)) {
+      return jsonResponse({ error: 'PIN login wajib berupa 6 digit angka.' }, 400);
+    }
+
+    const email = normalizeEmail(body.email);
+    const ip = context.request.headers.get('CF-Connecting-IP') ?? 'unknown';
+    const rateKey = `pin:${ip}:${email}`;
+
+    const limit = await checkRateLimitByKey(rateKey, db);
     if (!limit.allowed) {
       const mins = Math.max(1, Math.ceil((limit.retryAfterSec ?? 60) / 60));
       return jsonResponse(
-        { error: `Terlalu banyak percobaan salah. Coba lagi dalam ${mins} menit.` },
+        { error: `Terlalu banyak percobaan PIN salah. Coba lagi dalam ${mins} menit.` },
         429
       );
     }
 
-    const body = (await context.request.json()) as {
-      pin?: string;
-      memberId?: string;
-      memberName?: string;
-    };
+    const user = await db
+      .prepare('SELECT * FROM users WHERE email = ?')
+      .bind(email)
+      .first<UserRow>();
 
-    if (!isValidSixDigitPin(body?.pin)) {
-      return jsonResponse({ error: 'Masukkan PIN 6 digit angka.' }, 400);
+    if (!user) {
+      await recordFailedAttemptByKey(rateKey, db);
+      return jsonResponse({ error: 'Akun email tidak ditemukan.' }, 404);
     }
 
-    const valid = await verifyPinHash(body.pin, config.pin_hash, config.pin_salt);
+    if (!user.pin_hash || !user.pin_salt) {
+      return jsonResponse(
+        {
+          error:
+            'PIN login belum diaktifkan untuk akun ini. Silakan masuk dengan email & kata sandi lalu aktifkan PIN di menu Pengaturan.',
+        },
+        400
+      );
+    }
+
+    const valid = await verifyPinHash(body.pin, user.pin_hash, user.pin_salt);
     if (!valid) {
-      const remaining = await recordFailedAttempt(context.request, db);
+      const remaining = await recordFailedAttemptByKey(rateKey, db);
       return jsonResponse(
         {
           error:
@@ -53,20 +80,42 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       );
     }
 
-    await clearFailedAttempts(context.request, db);
+    await clearFailedAttemptsByKey(rateKey, db);
 
-    const memberId = typeof body.memberId === 'string' && body.memberId.trim() ? body.memberId.trim() : 'mem-raka';
-    const memberName = typeof body.memberName === 'string' && body.memberName.trim() ? body.memberName.trim() : 'Keluarga';
-    const cookie = await createSessionCookie(context.request, config.session_secret, memberId, memberName);
+    const config = await getOrCreateAuthConfig(db);
+    const role = user.role === 'member' ? 'member' : 'owner';
+    const cookie = await createSessionCookie(
+      context.request,
+      config.session_secret,
+      user.member_id,
+      user.name,
+      {
+        userId: user.id,
+        email: user.email,
+        familyId: user.family_id,
+        role,
+      }
+    );
 
     return jsonResponse(
-      { ok: true, memberId, memberName },
+      {
+        ok: true,
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          memberId: user.member_id,
+          role,
+          avatarUrl: user.avatar_url ?? null,
+          hasPin: true,
+        },
+      },
       200,
       { 'Set-Cookie': cookie }
     );
   } catch (err) {
     return jsonResponse(
-      { error: err instanceof Error ? err.message : 'Gagal memverifikasi PIN.' },
+      { error: err instanceof Error ? err.message : 'Gagal memverifikasi PIN login.' },
       500
     );
   }

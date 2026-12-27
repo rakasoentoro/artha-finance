@@ -25,6 +25,7 @@ export interface FamilyMember {
   name: string;
   roleLabel: string;
   email?: string;
+  avatarUrl?: string;
   color: string;
   isSharedPool?: boolean;
 }
@@ -48,7 +49,13 @@ export interface Account {
   initialBalance: number;
   /** Optional credit limit when type === 'credit' */
   creditLimit?: number;
+  /** Full account or e-wallet number (maskable in UI) */
+  accountNumber?: string;
   lastFour?: string;
+  /** Official brand key from brandCatalog (bca, bri, seabank, gopay, etc.) */
+  brandKey?: string;
+  /** Hide account number by default */
+  hideNumberByDefault?: boolean;
   color: string;
   includeInNetWorth: boolean;
 }
@@ -70,6 +77,7 @@ export interface Transaction {
   tags?: string[];
   recurringId?: string;
   goalId?: string;
+  receiptNote?: string;
   createdAt: string;
 }
 
@@ -103,6 +111,7 @@ export interface RecurringItem {
   active: boolean;
   autoNote?: string;
   lastPaidDate?: string;
+  brandKey?: string;
 }
 
 export interface AppSettings {
@@ -145,6 +154,8 @@ export interface AuthUserInfo {
   name: string;
   memberId: string;
   role: 'owner' | 'member';
+  avatarUrl?: string | null;
+  hasPin?: boolean;
 }
 
 export interface ConnectedAccountInfo {
@@ -153,6 +164,7 @@ export interface ConnectedAccountInfo {
   name: string;
   memberId: string;
   role: 'owner' | 'member';
+  avatarUrl?: string | null;
   createdAt: string;
 }
 
@@ -169,6 +181,7 @@ export interface CloudSessionInfo {
   pinConfigured: boolean;
   hasUsers: boolean;
   hasPasskeys: boolean;
+  googleClientId: string | null;
   authenticated: boolean;
   authorized: boolean;
   memberId: string | null;

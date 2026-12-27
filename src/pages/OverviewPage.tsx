@@ -5,17 +5,14 @@ import {
   ArrowUpRight,
   ArrowsLeftRight,
   CalendarCheck,
-  CheckCircle,
-  PencilSimple,
-  PiggyBank,
-  Scales,
-  TrendDown,
-  TrendUp,
-  UsersThree,
-  Warning,
+  Eye,
+  EyeSlash,
+  Plus,
+  Scan,
+  Wallet,
 } from '@phosphor-icons/react';
 import { useFinance } from '../context/FinanceContext';
-import type { NavSection, PeriodFilter, Transaction } from '../types/finance';
+import type { NavSection, Transaction } from '../types/finance';
 import {
   computeMonthlySeries,
   daysUntil,
@@ -23,165 +20,85 @@ import {
   formatCurrency,
   formatDateID,
   getAccountBalance,
-  getCurrentMonthKey,
-  getMonthKey,
-  getPeriodRange,
+  getShortFirstName,
 } from '../utils/format';
 import { CashflowChart } from '../components/CashflowChart';
-import { CategoryDonut } from '../components/CategoryDonut';
 import { CategoryIcon } from '../components/IconResolver';
+import { BrandLogo } from '../components/BrandLogo';
+import { BankCardVisual } from '../components/BankCardVisual';
+import { UserAvatar } from '../components/UserAvatar';
+import { HeroCardIllustration, SharedKasIllustration } from '../components/EditorialArt';
 
 interface OverviewPageProps {
   onNavigate: (section: NavSection, filterCategoryId?: string) => void;
   onEditTransaction: (tx: Transaction) => void;
-  onNewTransaction: (type?: 'income' | 'expense' | 'transfer') => void;
+  onViewReceipt: (tx: Transaction) => void;
+  onNewTransaction: (type?: 'income' | 'expense' | 'transfer', accountId?: string) => void;
+  onOpenScanner: () => void;
 }
-
-const PERIOD_LABELS: { id: PeriodFilter; label: string }[] = [
-  { id: 'this_month', label: 'Bulan Ini' },
-  { id: '3_months', label: '3 Bulan' },
-  { id: '6_months', label: '6 Bulan' },
-  { id: 'this_year', label: 'Tahun Ini' },
-];
 
 export function OverviewPage({
   onNavigate,
-  onEditTransaction,
+  onViewReceipt,
   onNewTransaction,
+  onOpenScanner,
 }: OverviewPageProps) {
-  const { state, recordRecurringPayment } = useFinance();
-  const [period, setPeriod] = useState<PeriodFilter>('this_month');
+  const { state, cloudSession, recordRecurringPayment, togglePrivacyMode, pushToast } = useFinance();
   const { currency, privacyMode } = state.settings;
+  const [periodMonths, setPeriodMonths] = useState<6 | 3>(6);
 
   const catMap = useMemo(() => new Map(state.categories.map((c) => [c.id, c])), [state.categories]);
   const accMap = useMemo(() => new Map(state.accounts.map((a) => [a.id, a])), [state.accounts]);
   const memberMap = useMemo(() => new Map(state.members.map((m) => [m.id, m])), [state.members]);
 
-  // Unified family Net Worth & total assets/liabilities
-  const { netWorth, totalAssets, totalLiabilities } = useMemo(() => {
-    let assets = 0;
-    let liabilities = 0;
+  const activeMember = useMemo(
+    () => state.members.find((m) => m.id === state.settings.activeMemberId) ?? state.members[0],
+    [state.members, state.settings.activeMemberId]
+  );
+
+  // Separate Personal Member Balances vs Shared Pool ("Kas Bersama") — Item 7
+  const { sharedMembers, personalMembers } = useMemo(() => {
+    const shared = state.members.filter((m) => m.isSharedPool);
+    const personal = state.members.filter((m) => !m.isSharedPool);
+    return { sharedMembers: shared, personalMembers: personal };
+  }, [state.members]);
+
+  const sharedMemberIds = useMemo(() => new Set(sharedMembers.map((m) => m.id)), [sharedMembers]);
+
+  const { totalPersonal, totalShared, totalAll } = useMemo(() => {
+    let personal = 0;
+    let shared = 0;
     for (const acc of state.accounts) {
       if (!acc.includeInNetWorth) continue;
       const bal = getAccountBalance(acc, state.transactions);
-      if (bal >= 0) assets += bal;
-      else liabilities += Math.abs(bal);
-    }
-    return { netWorth: assets - liabilities, totalAssets: assets, totalLiabilities: liabilities };
-  }, [state.accounts, state.transactions]);
-
-  // Period metrics & previous period delta (unified family ledger)
-  const periodStats = useMemo(() => {
-    const { start, prevStart, prevEnd } = getPeriodRange(period);
-    let income = 0;
-    let expense = 0;
-    let prevIncome = 0;
-    let prevExpense = 0;
-
-    for (const tx of state.transactions) {
-      if (!start || tx.date >= start) {
-        if (tx.type === 'income') income += tx.amount;
-        if (tx.type === 'expense') expense += tx.amount;
-      } else if (prevStart && prevEnd && tx.date >= prevStart && tx.date <= prevEnd) {
-        if (tx.type === 'income') prevIncome += tx.amount;
-        if (tx.type === 'expense') prevExpense += tx.amount;
+      if (sharedMemberIds.has(acc.ownerMemberId)) {
+        shared += bal;
+      } else {
+        personal += bal;
       }
     }
+    return { totalPersonal: personal, totalShared: shared, totalAll: personal + shared };
+  }, [state.accounts, state.transactions, sharedMemberIds]);
 
-    const net = income - expense;
-    const savingsRate = income > 0 ? ((income - expense) / income) * 100 : 0;
-    const incomeDelta = prevIncome > 0 ? ((income - prevIncome) / prevIncome) * 100 : null;
-    const expenseDelta = prevExpense > 0 ? ((expense - prevExpense) / prevExpense) * 100 : null;
-
-    return { income, expense, net, savingsRate, incomeDelta, expenseDelta };
-  }, [state.transactions, period]);
-
-  // Funding source summary per family member (accounts + period income/expense)
-  const memberSummaries = useMemo(() => {
-    const { start } = getPeriodRange(period);
-    return state.members.map((member) => {
-      const ownedAccounts = state.accounts.filter((a) => a.ownerMemberId === member.id);
-      const balance = ownedAccounts.reduce(
-        (sum, acc) => sum + getAccountBalance(acc, state.transactions),
-        0
-      );
-      let income = 0;
-      let expense = 0;
-      for (const tx of state.transactions) {
-        if (start && tx.date < start) continue;
-        const txMemberId = tx.memberId ?? accMap.get(tx.accountId)?.ownerMemberId;
-        if (txMemberId !== member.id) continue;
-        if (tx.type === 'income') income += tx.amount;
-        if (tx.type === 'expense') expense += tx.amount;
-      }
-      return {
-        member,
-        walletCount: ownedAccounts.length,
-        balance,
-        income,
-        expense,
-      };
-    });
-  }, [state.members, state.accounts, state.transactions, period, accMap]);
-
-  const monthlySeries = useMemo(
-    () => computeMonthlySeries(state.transactions, 6),
-    [state.transactions]
+  const sharedAccounts = useMemo(
+    () => state.accounts.filter((a) => sharedMemberIds.has(a.ownerMemberId)),
+    [state.accounts, sharedMemberIds]
   );
 
-  // Expense distribution for selected period
-  const { slices, totalExpensePeriod } = useMemo(() => {
-    const { start } = getPeriodRange(period);
-    const byCat = new Map<string, number>();
-    let total = 0;
-    for (const tx of state.transactions) {
-      if (tx.type !== 'expense') continue;
-      if (start && tx.date < start) continue;
-      byCat.set(tx.categoryId, (byCat.get(tx.categoryId) ?? 0) + tx.amount);
-      total += tx.amount;
-    }
+  // Per-member personal balance ONLY (strictly excludes Kas Bersama)
+  const personalSummaries = useMemo(() => {
+    return personalMembers.map((member) => {
+      const owned = state.accounts.filter((a) => a.ownerMemberId === member.id);
+      const balance = owned.reduce((sum, acc) => sum + getAccountBalance(acc, state.transactions), 0);
+      return { member, walletCount: owned.length, balance };
+    });
+  }, [personalMembers, state.accounts, state.transactions]);
 
-    const list = Array.from(byCat.entries())
-      .map(([categoryId, amount]) => {
-        const cat = catMap.get(categoryId);
-        return {
-          categoryId,
-          name: cat?.name ?? 'Lainnya',
-          color: cat?.color ?? '#64748B',
-          amount,
-          percentage: total > 0 ? (amount / total) * 100 : 0,
-        };
-      })
-      .sort((a, b) => b.amount - a.amount);
+  const monthlySeries = useMemo(
+    () => computeMonthlySeries(state.transactions, periodMonths),
+    [state.transactions, periodMonths]
+  );
 
-    return { slices: list, totalExpensePeriod: total };
-  }, [state.transactions, period, catMap]);
-
-  // Active month budget snapshot
-  const budgetSnapshots = useMemo(() => {
-    const curMonth = getCurrentMonthKey();
-    const spentByCat = new Map<string, number>();
-    for (const tx of state.transactions) {
-      if (tx.type === 'expense' && getMonthKey(tx.date) === curMonth) {
-        spentByCat.set(tx.categoryId, (spentByCat.get(tx.categoryId) ?? 0) + tx.amount);
-      }
-    }
-    return state.budgets
-      .map((b) => {
-        const spent = spentByCat.get(b.categoryId) ?? 0;
-        const ratio = b.monthlyLimit > 0 ? spent / b.monthlyLimit : 0;
-        return {
-          ...b,
-          category: catMap.get(b.categoryId),
-          spent,
-          ratio,
-        };
-      })
-      .sort((a, b) => b.ratio - a.ratio)
-      .slice(0, 4);
-  }, [state.budgets, state.transactions, catMap]);
-
-  // Upcoming active recurring bills
   const upcomingBills = useMemo(
     () =>
       state.recurring
@@ -192,389 +109,454 @@ export function OverviewPage({
   );
 
   const recentTransactions = state.transactions.slice(0, 6);
+  const firstName = getShortFirstName(cloudSession.user?.name ?? activeMember?.name);
+  const firstSharedAccId = sharedAccounts[0]?.id;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-      {/* Top control strip: Period filter & Quick actions */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 'var(--space-3)',
-        }}
-      >
-        <div className="segmented" role="group" aria-label="Pilih rentang periode">
-          {PERIOD_LABELS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className="segmented-btn"
-              aria-pressed={period === p.id}
-              onClick={() => setPeriod(p.id)}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => onNewTransaction('transfer')}
-          >
-            <ArrowsLeftRight size={15} weight="bold" aria-hidden="true" />
-            Transfer Antar Sumber
-          </button>
-        </div>
-      </div>
-
-      {/* 4 Core Unified Family KPI Cards */}
-      <section className="kpi-grid" aria-label="Ringkasan Metrik Keuangan Keluarga">
-        {/* Net Worth — Featured */}
-        <article className="kpi-card kpi-card-featured">
-          <div className="kpi-top">
-            <span className="kpi-label">Total Kekayaan Keluarga</span>
-            <span className="kpi-icon-box">
-              <Scales size={18} weight="duotone" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="kpi-value" title={formatCurrency(netWorth, currency, privacyMode)}>
-            {formatCurrency(netWorth, currency, privacyMode)}
-          </div>
-          <div className="kpi-footer" style={{ flexWrap: 'wrap', rowGap: 4 }}>
-            <span className="kpi-meta" style={{ whiteSpace: 'nowrap' }}>
-              Aset {formatCompactCurrency(totalAssets, currency, privacyMode)}
-            </span>
-            {totalLiabilities > 0 && (
-              <span className="kpi-meta" style={{ whiteSpace: 'nowrap' }}>
-                Kewajiban -{formatCompactCurrency(totalLiabilities, currency, privacyMode)}
-              </span>
-            )}
-          </div>
-        </article>
-
-        {/* Income */}
-        <article className="kpi-card">
-          <div className="kpi-top">
-            <span className="kpi-label">Pemasukan Gabungan</span>
-            <span
-              className="kpi-icon-box"
-              style={{ background: 'var(--accent-emerald-soft)', color: 'var(--accent-emerald)' }}
-            >
-              <ArrowDownLeft size={18} weight="bold" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="kpi-value" style={{ color: 'var(--accent-emerald)' }}>
-            {formatCurrency(periodStats.income, currency, privacyMode)}
-          </div>
-          <div className="kpi-footer">
-            <span>Semua sumber</span>
-            {periodStats.incomeDelta !== null && (
-              <span
-                className={`badge ${periodStats.incomeDelta >= 0 ? 'badge-emerald' : 'badge-rose'}`}
-              >
-                {periodStats.incomeDelta >= 0 ? (
-                  <TrendUp size={12} weight="bold" aria-hidden="true" />
-                ) : (
-                  <TrendDown size={12} weight="bold" aria-hidden="true" />
-                )}
-                {periodStats.incomeDelta >= 0 ? '+' : ''}
-                {periodStats.incomeDelta.toFixed(0)}%
-              </span>
-            )}
-          </div>
-        </article>
-
-        {/* Expense */}
-        <article className="kpi-card">
-          <div className="kpi-top">
-            <span className="kpi-label">Pengeluaran Gabungan</span>
-            <span
-              className="kpi-icon-box"
-              style={{ background: 'var(--accent-rose-soft)', color: 'var(--accent-rose)' }}
-            >
-              <ArrowUpRight size={18} weight="bold" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="kpi-value">
-            {formatCurrency(periodStats.expense, currency, privacyMode)}
-          </div>
-          <div className="kpi-footer">
-            <span>Semua sumber</span>
-            {periodStats.expenseDelta !== null && (
-              <span
-                className={`badge ${periodStats.expenseDelta <= 0 ? 'badge-emerald' : 'badge-amber'}`}
-              >
-                {periodStats.expenseDelta >= 0 ? '+' : ''}
-                {periodStats.expenseDelta.toFixed(0)}% vs lalu
-              </span>
-            )}
-          </div>
-        </article>
-
-        {/* Savings Rate */}
-        <article className="kpi-card">
-          <div className="kpi-top">
-            <span className="kpi-label">Rasio Tabungan</span>
-            <span
-              className="kpi-icon-box"
-              style={{ background: 'var(--accent-blue-soft)', color: 'var(--accent-blue)' }}
-            >
-              <PiggyBank size={18} weight="duotone" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="kpi-value">{periodStats.savingsRate.toFixed(1)}%</div>
-          <div className="kpi-footer">
-            <span>Surplus bersih</span>
-            <span
-              className="mono-num"
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+      {/* Clean Mobile-Friendly Greeting Row (Item 4 + Pin 3 Avatar) */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+          <UserAvatar
+            name={activeMember?.name ?? firstName}
+            avatarUrl={cloudSession.user?.avatarUrl ?? activeMember?.avatarUrl}
+            color={activeMember?.color ?? '#3F6F7D'}
+            size={46}
+            rounded="squircle"
+          />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+              Halo, {firstName}
+            </div>
+            <h2
               style={{
-                fontWeight: 600,
-                color: periodStats.net >= 0 ? 'var(--accent-emerald)' : 'var(--accent-rose)',
+                fontSize: '1.15rem',
+                fontWeight: 800,
+                letterSpacing: '-0.02em',
+                lineHeight: 1.2,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
               }}
             >
-              {periodStats.net >= 0 ? '+' : ''}
-              {formatCompactCurrency(periodStats.net, currency, privacyMode)}
+              {state.settings.familyName}
+            </h2>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => onNavigate('settings')}
+          style={{ borderRadius: 999, flexShrink: 0 }}
+        >
+          Profil
+        </button>
+      </div>
+
+      {/* Hero Slate-Teal Total Balance Card (Pin 1) */}
+      <section className="hero-balance-card" aria-label="Total Saldo Keluarga">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, position: 'relative', zIndex: 1, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: '0.8rem', fontWeight: 600, opacity: 0.88 }}>
+              Saldo Total Gabungan
+            </span>
+            <button
+              type="button"
+              onClick={togglePrivacyMode}
+              className="bank-card-icon-btn"
+              style={{ width: 26, height: 26 }}
+              aria-label={privacyMode ? 'Tampilkan saldo' : 'Sembunyikan saldo'}
+            >
+              {privacyMode ? <EyeSlash size={13} /> : <Eye size={13} />}
+            </button>
+          </div>
+
+          <div
+            className="mono-num"
+            style={{
+              fontSize: 'clamp(1.55rem, 4.5vw, 2.15rem)',
+              fontWeight: 800,
+              letterSpacing: '-0.03em',
+              lineHeight: 1.15,
+            }}
+          >
+            {formatCurrency(totalAll, currency, privacyMode)}
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 2 }}>
+            <span
+              style={{
+                background: 'rgba(12, 24, 28, 0.28)',
+                borderRadius: 999,
+                padding: '4px 10px',
+                fontSize: '0.73rem',
+                fontWeight: 600,
+              }}
+              className="mono-num"
+            >
+              Pribadi: {formatCompactCurrency(totalPersonal, currency, privacyMode)}
+            </span>
+            <span
+              style={{
+                background: 'rgba(221, 214, 206, 0.24)',
+                borderRadius: 999,
+                padding: '4px 10px',
+                fontSize: '0.73rem',
+                fontWeight: 600,
+              }}
+              className="mono-num"
+            >
+              Kas Bersama: {formatCompactCurrency(totalShared, currency, privacyMode)}
             </span>
           </div>
-        </article>
+        </div>
+
+        <div className="hero-art-hide-sm" style={{ flexShrink: 0, position: 'relative', zIndex: 1 }}>
+          <HeroCardIllustration />
+        </div>
       </section>
 
-      {/* Family Funding Sources Breakdown (Multi-Member, One Unified Ledger) */}
-      <section className="card" style={{ padding: 'var(--space-5)' }} aria-label="Sumber Dana Keluarga">
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 'var(--space-3)',
-            marginBottom: 'var(--space-4)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div
-              className="kpi-icon-box"
-              style={{ width: 32, height: 32, background: 'var(--bg-subtle)' }}
-            >
-              <UsersThree size={17} weight="duotone" aria-hidden="true" />
-            </div>
-            <div>
-              <h2 className="card-title" style={{ fontSize: '0.9rem' }}>
-                Sumber Dana Anggota ({state.settings.familyName})
-              </h2>
-              <p className="card-description">
-                Saldo & kontribusi masing-masing anggota dalam satu pembukuan keluarga terpadu.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => onNavigate('accounts')}
-          >
-            Kelola Dompet
+      {/* 4 Circular Quick Actions (Pin 1) */}
+      <section className="quick-actions-row" aria-label="Aksi Cepat">
+        <button type="button" className="quick-action-btn" onClick={() => onNewTransaction('expense')}>
+          <span className="quick-action-circle">
+            <Plus size={22} weight="bold" aria-hidden="true" />
+          </span>
+          <span>Catat</span>
+        </button>
+        <button type="button" className="quick-action-btn" onClick={onOpenScanner}>
+          <span className="quick-action-circle">
+            <Scan size={22} weight="duotone" aria-hidden="true" />
+          </span>
+          <span>Scan Nota</span>
+        </button>
+        <button type="button" className="quick-action-btn" onClick={() => onNewTransaction('transfer')}>
+          <span className="quick-action-circle">
+            <ArrowsLeftRight size={21} weight="bold" aria-hidden="true" />
+          </span>
+          <span>Transfer</span>
+        </button>
+        <button type="button" className="quick-action-btn" onClick={() => onNavigate('accounts')}>
+          <span className="quick-action-circle">
+            <Wallet size={21} weight="duotone" aria-hidden="true" />
+          </span>
+          <span>Rekening</span>
+        </button>
+      </section>
+
+      {/* Connected Bank & E-Wallet Visual Cards Strip (Items 8, 19, 20) */}
+      <section aria-label="Rekening dan Dompet Terhubung">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+          <h2 className="card-title">Rekening & E-Wallet</h2>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onNavigate('accounts')}>
+            Kelola Semua
             <ArrowRight size={14} weight="bold" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="grid-3">
-          {memberSummaries.map(({ member, walletCount, balance, income, expense }) => (
-            <div
-              key={member.id}
-              style={{
-                padding: '14px 16px',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-subtle)',
-                border: '1px solid var(--border-subtle)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-              }}
+        {state.accounts.length === 0 ? (
+          <div className="card empty-state" style={{ padding: '24px 16px' }}>
+            <p style={{ fontSize: '0.86rem' }}>Belum ada rekening terhubung. Tambahkan BCA, BRI, SeaBank, atau e-wallet Anda.</p>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => onNavigate('accounts')}>
+              <Plus size={14} weight="bold" />
+              Tambah Rekening
+            </button>
+          </div>
+        ) : (
+          <div className="bank-cards-strip">
+            {state.accounts.map((acc) => (
+              <BankCardVisual
+                key={acc.id}
+                account={acc}
+                balance={getAccountBalance(acc, state.transactions)}
+                owner={memberMap.get(acc.ownerMemberId)}
+                currency={currency}
+                privacyMode={privacyMode}
+                compact
+                onCopySuccess={(msg) => pushToast({ title: msg, variant: 'success' })}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Separate Kas Bersama Pocket Card (Stone) & Personal Member Balances (Item 7 + Pin 1 Screen 2) */}
+      <div className="grid-overview-main">
+        {/* Kas Bersama Card */}
+        <section className="pocket-card-stone" aria-label="Kas Bersama Keluarga">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <div style={{ minWidth: 0 }}>
+              <span
+                style={{
+                  display: 'inline-block',
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.06em',
+                  opacity: 0.72,
+                }}
+              >
+                Kantong Gabungan
+              </span>
+              <h2 style={{ fontSize: '1.1rem', fontWeight: 800, marginTop: 2 }}>
+                Kas Bersama Keluarga
+              </h2>
+              <div className="mono-num" style={{ fontSize: '1.55rem', fontWeight: 800, marginTop: 6 }}>
+                {formatCurrency(totalShared, currency, privacyMode)}
+              </div>
+              <p style={{ fontSize: '0.75rem', opacity: 0.72, marginTop: 4, lineHeight: 1.4 }}>
+                Terpisah dari saldo pribadi tiap anggota. Hanya berubah saat ada setor, ambil, atau transaksi dari Kas Bersama.
+              </p>
+            </div>
+            <div style={{ flexShrink: 0 }}>
+              <SharedKasIllustration />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ background: '#0C181C', color: '#FFFFFF', borderRadius: 999 }}
+              onClick={() => onNewTransaction('transfer')}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-                  <span
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 'var(--radius-full)',
-                      background: member.color,
-                      color: '#FFFFFF',
-                      display: 'grid',
-                      placeItems: 'center',
-                      fontSize: '0.75rem',
-                      fontWeight: 700,
-                      flexShrink: 0,
-                    }}
-                    aria-hidden="true"
-                  >
-                    {member.name.slice(0, 2).toUpperCase()}
-                  </span>
+              <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
+              Setor ke Kas
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ background: 'rgba(12, 24, 28, 0.1)', color: '#0C181C', borderRadius: 999 }}
+              onClick={() => onNewTransaction('expense', firstSharedAccId)}
+            >
+              Catat dari Kas
+            </button>
+          </div>
+        </section>
+
+        {/* Personal Member Balances (Excludes Kas Bersama) */}
+        <section className="card" style={{ padding: 'var(--space-5)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+            <div>
+              <h2 className="card-title">Saldo Pribadi Anggota</h2>
+              <p className="card-description">Hanya menghitung rekening milik pribadi masing-masing.</p>
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {personalSummaries.map(({ member, walletCount, balance }) => (
+              <div
+                key={member.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '10px 12px',
+                  borderRadius: 14,
+                  background: 'var(--bg-subtle)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <UserAvatar name={member.name} avatarUrl={member.avatarUrl} color={member.color} size={36} />
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: '0.86rem', lineHeight: 1.2 }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.88rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {member.name}
                     </div>
                     <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                      {member.roleLabel} · {walletCount} dompet
+                      {member.roleLabel} · {walletCount} rekening
                     </div>
                   </div>
                 </div>
+                <div className="mono-num" style={{ fontWeight: 700, fontSize: '0.94rem', whiteSpace: 'nowrap' }}>
+                  {formatCurrency(balance, currency, privacyMode)}
+                </div>
               </div>
+            ))}
+          </div>
+        </section>
+      </div>
 
-              <div className="mono-num" style={{ fontSize: '1.05rem', fontWeight: 700 }}>
-                {formatCurrency(balance, currency, privacyMode)}
-              </div>
-
-              <div
-                className="mono-num"
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                  fontSize: '0.74rem',
-                  color: 'var(--text-muted)',
-                  borderTop: '1px solid var(--border-subtle)',
-                  paddingTop: 8,
-                }}
-              >
-                <span>
-                  Masuk:{' '}
-                  <strong style={{ color: 'var(--accent-emerald)' }}>
-                    +{formatCompactCurrency(income, currency, privacyMode)}
-                  </strong>
-                </span>
-                <span>
-                  Keluar:{' '}
-                  <strong style={{ color: 'var(--text-primary)' }}>
-                    -{formatCompactCurrency(expense, currency, privacyMode)}
-                  </strong>
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Main Analytics Row: Cashflow + Expense Distribution */}
+      {/* Main Analytics Row: Spline Cashflow Chart (Pin 3) + Bills Due 2x2 Grid (Pin 3 + Item 20) */}
       <div className="grid-overview-main">
         <section className="card">
-          <div className="card-header">
+          <div className="card-header" style={{ marginBottom: 12 }}>
             <div>
-              <h2 className="card-title">Arus Kas Keluarga 6 Bulan Terakhir</h2>
-              <p className="card-description">
-                Perbandingan total pemasukan, pengeluaran, dan surplus bersih keluarga.
-              </p>
+              <h2 className="card-title">Statistik Arus Kas</h2>
+              <p className="card-description">Tren {periodMonths} bulan terakhir seluruh keluarga.</p>
             </div>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => onNavigate('analytics')}
+              onClick={() => setPeriodMonths((m) => (m === 6 ? 3 : 6))}
             >
-              Analitik Lengkap
-              <ArrowRight size={14} weight="bold" aria-hidden="true" />
+              {periodMonths === 6 ? 'Lihat 3 Bln' : 'Lihat 6 Bln'}
             </button>
           </div>
           <CashflowChart data={monthlySeries} currency={currency} privacyMode={privacyMode} />
         </section>
 
+        {/* Bills Due 2x2 Grid (Pin 3) */}
         <section className="card">
-          <div className="card-header">
+          <div className="card-header" style={{ marginBottom: 14 }}>
             <div>
-              <h2 className="card-title">Distribusi Pengeluaran</h2>
-              <p className="card-description">
-                Klik kategori untuk melihat rincian transaksinya.
-              </p>
-            </div>
-          </div>
-          <div className="donut-card-body">
-            <CategoryDonut
-              slices={slices}
-              totalExpense={totalExpensePeriod}
-              currency={currency}
-              privacyMode={privacyMode}
-              onSelectCategory={(catId) => onNavigate('transactions', catId)}
-            />
-          </div>
-        </section>
-      </div>
-
-      {/* Bottom Operational Row: Recent Transactions + Budgets & Upcoming Bills */}
-      <div className="grid-overview-main">
-        {/* Recent Transactions */}
-        <section className="card">
-          <div className="card-header">
-            <div>
-              <h2 className="card-title">Transaksi Terbaru Keluarga</h2>
-              <p className="card-description">Aktivitas pencatatan terakhir dari seluruh sumber dana.</p>
+              <h2 className="card-title">Tagihan Jatuh Tempo</h2>
+              <p className="card-description">Bayar 1 klik langsung tercatat.</p>
             </div>
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => onNavigate('transactions')}
+              className="btn btn-secondary btn-sm"
+              style={{ borderRadius: 999 }}
+              onClick={() => onNavigate('recurring')}
             >
-              Lihat Semua
-              <ArrowRight size={14} weight="bold" aria-hidden="true" />
+              <Plus size={13} weight="bold" aria-hidden="true" />
+              Tagihan
             </button>
           </div>
 
-          {recentTransactions.length === 0 ? (
-            <div className="empty-state">
-              <p>Belum ada transaksi tercatat. Mulai catat transaksi pertama keluarga Anda.</p>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => onNewTransaction('expense')}
-              >
-                Catat Transaksi
-              </button>
-            </div>
+          {upcomingBills.length === 0 ? (
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+              Belum ada tagihan rutin. Tambahkan Netflix, YouTube, Internet, atau PLN.
+            </p>
           ) : (
-            <ul style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              {recentTransactions.map((tx) => {
-                const cat = catMap.get(tx.categoryId);
-                const acc = accMap.get(tx.accountId);
-                const toAcc = tx.toAccountId ? accMap.get(tx.toAccountId) : undefined;
-                const member = tx.memberId ? memberMap.get(tx.memberId) : undefined;
-                const isIncome = tx.type === 'income';
-                const isTransfer = tx.type === 'transfer';
-
+            <div className="bills-due-grid">
+              {upcomingBills.map((bill) => {
+                const cat = catMap.get(bill.categoryId);
+                const days = daysUntil(bill.nextDueDate);
+                const dueLabel = days < 0 ? `Lewat ${Math.abs(days)}h` : days === 0 ? 'Hari ini' : formatDateID(bill.nextDueDate, 'short');
                 return (
-                  <li
-                    key={tx.id}
+                  <article key={bill.id} className="bill-due-card">
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <BrandLogo
+                        brandKey={bill.brandKey}
+                        text={bill.title}
+                        size={36}
+                        fallback={
+                          <span
+                            style={{
+                              width: 36,
+                              height: 36,
+                              borderRadius: 10,
+                              background: `${cat?.color ?? '#3F6F7D'}22`,
+                              color: cat?.color ?? 'var(--hero-teal)',
+                              display: 'grid',
+                              placeItems: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <CategoryIcon name={cat?.icon ?? 'Receipt'} size={18} />
+                          </span>
+                        }
+                      />
+                      <span style={{ fontSize: '0.68rem', fontWeight: 600, color: days <= 3 ? 'var(--accent-rose)' : 'var(--text-muted)' }}>
+                        {dueLabel}
+                      </span>
+                    </div>
+
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontWeight: 700,
+                          fontSize: '0.84rem',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {bill.title}
+                      </div>
+                      <div className="mono-num" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2, fontWeight: 600 }}>
+                        {formatCurrency(bill.amount, currency, privacyMode)}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      style={{ width: '100%', minHeight: 30, borderRadius: 999, fontSize: '0.74rem' }}
+                      onClick={() => recordRecurringPayment(bill.id)}
+                    >
+                      <CalendarCheck size={13} weight="bold" aria-hidden="true" />
+                      Bayar
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Recent Transactions List (Pin 1 + Pin 3 arrows + real BrandLogo) */}
+      <section className="card">
+        <div className="card-header" style={{ marginBottom: 10 }}>
+          <div>
+            <h2 className="card-title">Transaksi Terakhir</h2>
+            <p className="card-description">Ketuk transaksi mana saja untuk melihat bukti struk.</p>
+          </div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onNavigate('transactions')}>
+            Lihat Semua
+            <ArrowRight size={14} weight="bold" aria-hidden="true" />
+          </button>
+        </div>
+
+        {recentTransactions.length === 0 ? (
+          <div className="empty-state" style={{ padding: '28px 16px' }}>
+            <p>Belum ada transaksi tercatat. Gunakan tombol Catat atau Scan Nota di atas.</p>
+          </div>
+        ) : (
+          <ul style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {recentTransactions.map((tx) => {
+              const cat = catMap.get(tx.categoryId);
+              const acc = accMap.get(tx.accountId);
+              const toAcc = tx.toAccountId ? accMap.get(tx.toAccountId) : undefined;
+              const isIncome = tx.type === 'income';
+              const isTransfer = tx.type === 'transfer';
+
+              return (
+                <li key={tx.id}>
+                  <button
+                    type="button"
+                    onClick={() => onViewReceipt(tx)}
                     style={{
+                      width: '100%',
+                      background: 'transparent',
+                      border: 'none',
+                      borderBottom: '1px solid var(--border-subtle)',
+                      padding: '11px 6px',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '12px',
-                      padding: '10px 8px',
-                      borderRadius: 'var(--radius-sm)',
-                      borderBottom: '1px solid var(--border-subtle)',
+                      gap: 12,
+                      textAlign: 'start',
                     }}
                   >
-                    <div
-                      className="cat-avatar"
-                      style={{
-                        background: isTransfer
-                          ? 'var(--accent-blue-soft)'
-                          : `${cat?.color ?? '#64748B'}18`,
-                        color: isTransfer ? 'var(--accent-blue)' : (cat?.color ?? '#64748B'),
-                      }}
-                    >
-                      {isTransfer ? (
-                        <ArrowsLeftRight size={18} weight="duotone" aria-hidden="true" />
-                      ) : (
-                        <CategoryIcon name={cat?.icon ?? 'DotsThreeCircle'} size={18} />
-                      )}
-                    </div>
+                    <BrandLogo
+                      text={`${tx.merchant ?? ''} ${tx.description}`}
+                      size={40}
+                      fallback={
+                        <span
+                          className="cat-avatar"
+                          style={{
+                            width: 40,
+                            height: 40,
+                            background: isTransfer ? 'var(--accent-blue-soft)' : `${cat?.color ?? '#3F6F7D'}1A`,
+                            color: isTransfer ? 'var(--accent-blue)' : (cat?.color ?? 'var(--hero-teal)'),
+                          }}
+                        >
+                          {isTransfer ? (
+                            <ArrowsLeftRight size={18} weight="duotone" aria-hidden="true" />
+                          ) : (
+                            <CategoryIcon name={cat?.icon ?? 'DotsThreeCircle'} size={18} />
+                          )}
+                        </span>
+                      }
+                    />
 
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div
                         style={{
-                          fontWeight: 600,
-                          fontSize: '0.875rem',
+                          fontWeight: 700,
+                          fontSize: '0.88rem',
+                          color: 'var(--text-primary)',
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -584,214 +566,52 @@ export function OverviewPage({
                       </div>
                       <div
                         style={{
-                          fontSize: '0.75rem',
+                          fontSize: '0.74rem',
                           color: 'var(--text-muted)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          marginTop: 2,
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                         }}
                       >
-                        {member ? `${member.name} · ` : ''}
-                        {isTransfer
-                          ? `${acc?.name ?? ''} → ${toAcc?.name ?? ''}`
-                          : `${cat?.name ?? 'Umum'} · ${acc?.name ?? ''}`}{' '}
-                        · {formatDateID(tx.date, 'short')}
+                        {isIncome ? (
+                          <ArrowDownLeft size={12} weight="bold" color="var(--accent-emerald)" aria-hidden="true" />
+                        ) : isTransfer ? (
+                          <ArrowsLeftRight size={12} weight="bold" color="var(--accent-blue)" aria-hidden="true" />
+                        ) : (
+                          <ArrowUpRight size={12} weight="bold" color="var(--accent-rose)" aria-hidden="true" />
+                        )}
+                        <span>
+                          {isTransfer
+                            ? `${acc?.name ?? ''} → ${toAcc?.name ?? ''}`
+                            : `${acc?.name ?? ''} · ${formatDateID(tx.date, 'short')}`}
+                        </span>
                       </div>
                     </div>
 
-                    <div
-                      className="mono-num"
+                    <span
+                      className="tx-amount-chip"
                       style={{
-                        fontWeight: 600,
-                        fontSize: '0.875rem',
                         color: isIncome
                           ? 'var(--accent-emerald)'
                           : isTransfer
                             ? 'var(--accent-blue)'
                             : 'var(--text-primary)',
-                        whiteSpace: 'nowrap',
                       }}
                     >
-                      {isIncome ? '+' : isTransfer ? '' : '-'}
+                      {isIncome ? '+ ' : isTransfer ? '' : '- '}
                       {formatCurrency(tx.amount, currency, privacyMode)}
-                    </div>
-
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-icon-sm"
-                      onClick={() => onEditTransaction(tx)}
-                      aria-label={`Edit transaksi ${tx.description}`}
-                    >
-                      <PencilSimple size={15} aria-hidden="true" />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-
-        {/* Right column: Budgets + Upcoming Bills */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-          {/* Budget Health */}
-          <section className="card">
-            <div className="card-header" style={{ marginBottom: 'var(--space-4)' }}>
-              <div>
-                <h2 className="card-title">Pantauan Anggaran</h2>
-                <p className="card-description">Realisasi pos pengeluaran keluarga bulan ini.</p>
-              </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => onNavigate('budgets')}
-              >
-                Kelola
-              </button>
-            </div>
-
-            {budgetSnapshots.length === 0 ? (
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                Belum ada batas anggaran yang diatur.
-              </p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                {budgetSnapshots.map((b) => {
-                  const pct = Math.round(b.ratio * 100);
-                  const isOver = b.ratio >= 1;
-                  const isWarn = !isOver && b.ratio >= b.alertThreshold;
-                  const barColor = isOver
-                    ? 'var(--accent-rose)'
-                    : isWarn
-                      ? 'var(--accent-amber)'
-                      : 'var(--accent-emerald)';
-
-                  return (
-                    <div key={b.id} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                          fontSize: '0.8125rem',
-                        }}
-                      >
-                        <span style={{ fontWeight: 600 }}>{b.category?.name ?? 'Kategori'}</span>
-                        <span
-                          className={`badge ${isOver ? 'badge-rose' : isWarn ? 'badge-amber' : 'badge-emerald'}`}
-                        >
-                          {isOver ? (
-                            <Warning size={11} weight="fill" aria-hidden="true" />
-                          ) : (
-                            <CheckCircle size={11} weight="fill" aria-hidden="true" />
-                          )}
-                          {pct}%
-                        </span>
-                      </div>
-                      <div className="progress-track">
-                        <div
-                          className="progress-fill"
-                          style={{ width: `${Math.min(100, pct)}%`, background: barColor }}
-                        />
-                      </div>
-                      <div
-                        className="mono-num"
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          fontSize: '0.73rem',
-                          color: 'var(--text-muted)',
-                        }}
-                      >
-                        <span>{formatCurrency(b.spent, currency, privacyMode)}</span>
-                        <span>Batas {formatCurrency(b.monthlyLimit, currency, privacyMode)}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Upcoming Bills */}
-          <section className="card">
-            <div className="card-header" style={{ marginBottom: 'var(--space-4)' }}>
-              <div>
-                <h2 className="card-title">Tagihan Terdekat</h2>
-                <p className="card-description">Jadwal pembayaran rutin keluarga mendatang.</p>
-              </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => onNavigate('recurring')}
-              >
-                Semua
-              </button>
-            </div>
-
-            {upcomingBills.length === 0 ? (
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                Tidak ada tagihan rutin terjadwal.
-              </p>
-            ) : (
-              <ul style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {upcomingBills.map((bill) => {
-                  const days = daysUntil(bill.nextDueDate);
-                  const dueText =
-                    days < 0
-                      ? `Lewat ${Math.abs(days)} hari`
-                      : days === 0
-                        ? 'Hari ini'
-                        : `${days} hari lagi`;
-                  return (
-                    <li
-                      key={bill.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                        padding: '10px 12px',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--bg-subtle)',
-                      }}
-                    >
-                      <div style={{ minWidth: 0 }}>
-                        <div
-                          style={{
-                            fontWeight: 600,
-                            fontSize: '0.83rem',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                        >
-                          {bill.title}
-                        </div>
-                        <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                          <span style={{ color: days <= 3 ? 'var(--accent-amber)' : undefined, fontWeight: days <= 3 ? 600 : 400 }}>
-                            {dueText}
-                          </span>{' '}
-                          · {formatCurrency(bill.amount, currency, privacyMode)}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        style={{ flexShrink: 0 }}
-                        onClick={() => recordRecurringPayment(bill.id)}
-                      >
-                        <CalendarCheck size={14} weight="bold" aria-hidden="true" />
-                        Bayar
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-        </div>
-      </div>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

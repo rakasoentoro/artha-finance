@@ -314,3 +314,53 @@ export function downloadFile(content: string, filename: string, mimeType: string
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+export function getCurrencyPrefix(currency: CurrencyCode = 'IDR'): string {
+  if (currency === 'IDR') return 'Rp. ';
+  if (currency === 'USD') return '$ ';
+  if (currency === 'SGD') return 'S$ ';
+  return '€ ';
+}
+
+export function formatCurrencyInput(value: number | string, currency: CurrencyCode = 'IDR', allowNegative = false): string {
+  const rawStr = String(value ?? '');
+  const isNeg = allowNegative && rawStr.trim().startsWith('-');
+  const digits = rawStr.replace(/\D/g, '');
+  if (!digits) return isNeg ? `-${getCurrencyPrefix(currency)}` : '';
+  const num = Number(digits);
+  if (!Number.isFinite(num)) return '';
+  const sep = currency === 'USD' || currency === 'SGD' ? ',' : '.';
+  const formattedDigits = String(Math.floor(num)).replace(/\B(?=(\d{3})+(?!\d))/g, sep);
+  return `${isNeg ? '-' : ''}${getCurrencyPrefix(currency)}${formattedDigits}`;
+}
+
+export function parseCurrencyInput(formatted: string, allowNegative = false): number {
+  const trimmed = formatted.trim();
+  const isNeg = allowNegative && trimmed.startsWith('-');
+  const digits = trimmed.replace(/\D/g, '');
+  if (!digits) return 0;
+  const num = Number(digits);
+  if (!Number.isFinite(num)) return 0;
+  return isNeg ? -num : num;
+}
+
+export function getShortFirstName(fullName?: string | null): string {
+  if (!fullName) return 'Keluarga';
+  const first = fullName.trim().split(/\s+/)[0] || 'Keluarga';
+  return first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
+}
+
+export function formatAccountNumber(num?: string | null): string {
+  if (!num) return '';
+  const clean = num.replace(/\s+/g, '');
+  return clean.replace(/(.{4})/g, '$1 ').trim();
+}
+
+export function maskAccountNumber(num?: string | null): string {
+  if (!num) return '';
+  const clean = num.replace(/\s+/g, '');
+  if (clean.length <= 4) return `•••• ${clean}`;
+  const tail = clean.slice(-4);
+  return `•••• •••• ${tail}`;
+}
+

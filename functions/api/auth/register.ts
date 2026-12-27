@@ -11,6 +11,7 @@ import {
   makeEntityId,
   normalizeEmail,
   normalizeInviteCode,
+  validateStrongPassword,
   type FamilyRow,
   type PagesContext,
 } from '../../lib/auth';
@@ -39,15 +40,12 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
     }
     const email = normalizeEmail(body.email);
 
-    const password = typeof body?.password === 'string' ? body.password : '';
-    if (password.length < 8) {
-      return jsonResponse({ error: 'Kata sandi minimal 8 karakter.' }, 400);
+    const passwordCheck = validateStrongPassword(body?.password);
+    if (!passwordCheck.valid) {
+      return jsonResponse({ error: passwordCheck.error ?? 'Kata sandi belum memenuhi syarat keamanan.' }, 400);
     }
-    if (password.length > 128) {
-      return jsonResponse({ error: 'Kata sandi maksimal 128 karakter.' }, 400);
-    }
+    const password = body.password as string;
 
-    // Check duplicate email
     const existingUser = await db
       .prepare('SELECT id FROM users WHERE email = ?')
       .bind(email)
@@ -76,8 +74,6 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       family = targetFamily;
       role = 'member';
     } else {
-      // If this is the very first email user and a legacy family-primary ledger already exists,
-      // adopt it seamlessly so existing family data is preserved.
       const userCount = await db
         .prepare('SELECT COUNT(*) as total FROM users')
         .bind()
@@ -113,8 +109,8 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
 
     await db
       .prepare(
-        `INSERT INTO users (id, email, name, password_hash, password_salt, family_id, member_id, role, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO users (id, email, name, password_hash, password_salt, pin_hash, pin_salt, avatar_url, google_sub, family_id, member_id, role, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?)`
       )
       .bind(userId, email, name, hash, salt, family.id, memberId, role, now, now)
       .run();
@@ -136,7 +132,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
     return jsonResponse(
       {
         ok: true,
-        user: { id: userId, email, name, memberId, role },
+        user: { id: userId, email, name, memberId, role, avatarUrl: null, hasPin: false },
         family: { id: family.id, name: family.name, inviteCode: family.invite_code },
       },
       201,

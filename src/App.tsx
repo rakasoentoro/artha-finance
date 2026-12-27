@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bell,
   ChartBar,
   ChartPieSlice,
   CloudCheck,
@@ -19,7 +20,7 @@ import {
 } from '@phosphor-icons/react';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
 import type { NavSection, Transaction, TransactionType } from './types/finance';
-import { daysUntil, formatCurrency, getAccountBalance } from './utils/format';
+import { daysUntil, formatCurrency, getAccountBalance, getShortFirstName } from './utils/format';
 import { detectPasskeySupport, registerDevicePasskey } from './utils/passkey';
 import { OverviewPage } from './pages/OverviewPage';
 import { TransactionsPage } from './pages/TransactionsPage';
@@ -30,8 +31,11 @@ import { RecurringPage } from './pages/RecurringPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TransactionModal } from './components/TransactionModal';
+import { ReceiptScannerModal, type ReceiptPrefill } from './components/ReceiptScannerModal';
+import { TransactionReceiptModal } from './components/TransactionReceiptModal';
 import { ToastContainer } from './components/ToastContainer';
 import { FamilyAuthGate } from './components/FamilyAuthGate';
+import { UserAvatar } from './components/UserAvatar';
 
 interface NavMeta {
   id: NavSection;
@@ -123,7 +127,10 @@ function ArthaWorkspace() {
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txModalType, setTxModalType] = useState<TransactionType>('expense');
   const [txModalAccount, setTxModalAccount] = useState<string | undefined>(undefined);
+  const [txPrefill, setTxPrefill] = useState<ReceiptPrefill | null>(null);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [passkeyPromoVisible, setPasskeyPromoVisible] = useState(false);
   const [passkeyPromoBusy, setPasskeyPromoBusy] = useState(false);
@@ -224,10 +231,11 @@ function ArthaWorkspace() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  const openNewTx = (type: TransactionType = 'expense', accountId?: string) => {
+  const openNewTx = (type: TransactionType = 'expense', accountId?: string, prefill?: ReceiptPrefill) => {
     setEditingTx(null);
     setTxModalType(type);
     setTxModalAccount(accountId);
+    setTxPrefill(prefill ?? null);
     setTxModalOpen(true);
   };
 
@@ -235,6 +243,7 @@ function ArthaWorkspace() {
     setEditingTx(tx);
     setTxModalType(tx.type);
     setTxModalAccount(tx.accountId);
+    setTxPrefill(null);
     setTxModalOpen(true);
   };
 
@@ -374,9 +383,9 @@ function ArthaWorkspace() {
   if (cloudSession.cloudSyncAvailable && !cloudSession.authorized) {
     return (
       <FamilyAuthGate
-        pinConfigured={cloudSession.pinConfigured}
         hasUsers={cloudSession.hasUsers}
         hasPasskeys={cloudSession.hasPasskeys}
+        googleClientId={cloudSession.googleClientId}
         onAuthenticated={syncFromCloud}
       />
     );
@@ -460,15 +469,42 @@ function ArthaWorkspace() {
             </button>
             <div className="page-title-group">
               <h1 className="page-title">
-                {activeNav === 'overview'
-                  ? `${getGreetingID()}, ${activeMember?.name ?? state.settings.userName}`
-                  : currentMeta.label}
+                {activeNav === 'overview' ? 'Artha' : currentMeta.label}
               </h1>
-              <p className="page-subtitle">{currentMeta.subtitle}</p>
+              <p className="page-subtitle hide-sm">
+                {activeNav === 'overview'
+                  ? `${getGreetingID()}, ${getShortFirstName(cloudSession.user?.name ?? activeMember?.name)}`
+                  : currentMeta.subtitle}
+              </p>
             </div>
           </div>
 
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="btn btn-secondary btn-icon"
+              style={{ position: 'relative' }}
+              onClick={() => handleNavigate('recurring')}
+              aria-label={`Notifikasi tagihan: ${dueSoonCount} segera jatuh tempo`}
+              title="Tagihan jatuh tempo ≤ 7 hari"
+            >
+              <Bell size={18} weight="duotone" aria-hidden="true" />
+              {dueSoonCount > 0 && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: 6,
+                    right: 6,
+                    width: 8,
+                    height: 8,
+                    borderRadius: 99,
+                    background: 'var(--accent-gold)',
+                    border: '1.5px solid var(--bg-surface)',
+                  }}
+                />
+              )}
+            </button>
+
             <button
               type="button"
               className="btn btn-secondary btn-icon"
@@ -487,7 +523,7 @@ function ArthaWorkspace() {
             {cloudSession.cloudSyncAvailable && (
               <button
                 type="button"
-                className="btn btn-secondary btn-icon"
+                className="btn btn-secondary btn-icon hide-sm"
                 onClick={() => void logoutCloudSession()}
                 aria-label="Keluar dari perangkat ini"
                 title="Keluar (kunci aplikasi)"
@@ -535,7 +571,7 @@ function ArthaWorkspace() {
                     Aktifkan Masuk 1 Sentuhan (Sidik Jari / Face ID)
                   </div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                    Buka Artha lebih cepat di perangkat ini tanpa mengetik PIN lagi.
+                    Buka Artha lebih cepat di perangkat ini tanpa mengetik password lagi.
                   </div>
                 </div>
               </div>
@@ -569,7 +605,9 @@ function ArthaWorkspace() {
             <OverviewPage
               onNavigate={handleNavigate}
               onEditTransaction={openEditTx}
-              onNewTransaction={(t) => openNewTx(t)}
+              onViewReceipt={setReceiptTx}
+              onNewTransaction={(t, accId) => openNewTx(t, accId)}
+              onOpenScanner={() => setScannerOpen(true)}
             />
           )}
           {activeNav === 'transactions' && (
@@ -577,6 +615,7 @@ function ArthaWorkspace() {
               key={txCategoryPreset}
               initialCategoryFilter={txCategoryPreset}
               onEditTransaction={openEditTx}
+              onViewReceipt={setReceiptTx}
               onNewTransaction={() => openNewTx('expense')}
             />
           )}
@@ -591,16 +630,92 @@ function ArthaWorkspace() {
         </main>
       </div>
 
+      {/* Sticky Mobile Bottom Navigation Bar (Pin 1 & Pin 3) */}
+      <nav className="mobile-bottom-nav" aria-label="Navigasi bawah mobile">
+        <button
+          type="button"
+          className="bottom-nav-btn"
+          aria-current={activeNav === 'overview' ? 'page' : undefined}
+          onClick={() => handleNavigate('overview')}
+        >
+          <SquaresFour size={22} weight={activeNav === 'overview' ? 'fill' : 'regular'} aria-hidden="true" />
+          <span>Home</span>
+        </button>
+        <button
+          type="button"
+          className="bottom-nav-btn"
+          aria-current={activeNav === 'transactions' ? 'page' : undefined}
+          onClick={() => handleNavigate('transactions')}
+        >
+          <Receipt size={22} weight={activeNav === 'transactions' ? 'fill' : 'regular'} aria-hidden="true" />
+          <span>Transaksi</span>
+        </button>
+        <button
+          type="button"
+          className="bottom-nav-btn"
+          aria-current={activeNav === 'accounts' ? 'page' : undefined}
+          onClick={() => handleNavigate('accounts')}
+        >
+          <Wallet size={22} weight={activeNav === 'accounts' ? 'fill' : 'regular'} aria-hidden="true" />
+          <span>Rekening</span>
+        </button>
+        <button
+          type="button"
+          className="bottom-nav-btn"
+          aria-current={activeNav === 'recurring' ? 'page' : undefined}
+          onClick={() => handleNavigate('recurring')}
+        >
+          <Repeat size={22} weight={activeNav === 'recurring' ? 'fill' : 'regular'} aria-hidden="true" />
+          <span>Tagihan</span>
+        </button>
+        <button
+          type="button"
+          className="bottom-nav-btn"
+          aria-current={activeNav === 'settings' ? 'page' : undefined}
+          onClick={() => handleNavigate('settings')}
+        >
+          <UserAvatar
+            name={cloudSession.user?.name ?? activeMember?.name ?? 'User'}
+            avatarUrl={cloudSession.user?.avatarUrl ?? activeMember?.avatarUrl}
+            color={activeMember?.color ?? '#3F6F7D'}
+            size={22}
+          />
+          <span>Profil</span>
+        </button>
+      </nav>
+
       {/* Global Transaction Modal */}
       <TransactionModal
         open={txModalOpen}
         onClose={() => {
           setTxModalOpen(false);
           setEditingTx(null);
+          setTxPrefill(null);
         }}
         editing={editingTx}
         defaultType={txModalType}
         defaultAccountId={txModalAccount}
+        prefill={txPrefill}
+        onOpenScanner={() => {
+          setTxModalOpen(false);
+          setScannerOpen(true);
+        }}
+      />
+
+      {/* Receipt Scanner Modal (Camera / Gallery) */}
+      <ReceiptScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onApply={(prefill) => {
+          openNewTx(prefill.type ?? 'expense', undefined, prefill);
+        }}
+      />
+
+      {/* Transaction Receipt Modal (Warm Stone — Pin 1 Screen 3) */}
+      <TransactionReceiptModal
+        transaction={receiptTx}
+        onClose={() => setReceiptTx(null)}
+        onEdit={openEditTx}
       />
 
       {/* Accessible Toasts */}

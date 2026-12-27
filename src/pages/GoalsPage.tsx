@@ -14,6 +14,7 @@ import { daysUntil, formatCurrency, formatDateID } from '../utils/format';
 import { CategoryIcon } from '../components/IconResolver';
 import { ModalDialog } from '../components/ModalDialog';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { CurrencyInput } from '../components/CurrencyInput';
 
 const GOAL_ICONS = ['ShieldCheck', 'AirplaneTilt', 'Desktop', 'Buildings', 'Car', 'PiggyBank', 'Target'];
 const GOAL_COLORS = ['#059669', '#0284C7', '#0F172A', '#B45309', '#0D9488'];
@@ -29,8 +30,8 @@ export function GoalsPage() {
 
   // Create/Edit form state
   const [name, setName] = useState('');
-  const [targetAmount, setTargetAmount] = useState('');
-  const [currentAmount, setCurrentAmount] = useState('');
+  const [targetAmount, setTargetAmount] = useState<number | ''>('');
+  const [currentAmount, setCurrentAmount] = useState<number | ''>('');
   const [deadline, setDeadline] = useState('');
   const [icon, setIcon] = useState(GOAL_ICONS[0]);
   const [color, setColor] = useState(GOAL_COLORS[0]);
@@ -38,7 +39,7 @@ export function GoalsPage() {
   const [submitted, setSubmitted] = useState(false);
 
   // Contribute form state
-  const [depositAmount, setDepositAmount] = useState('');
+  const [depositAmount, setDepositAmount] = useState<number | ''>('');
   const [depositAccountId, setDepositAccountId] = useState('');
   const [depositSubmitted, setDepositSubmitted] = useState(false);
 
@@ -56,8 +57,8 @@ export function GoalsPage() {
     const defaultDeadline = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     setEditing(null);
     setName('');
-    setTargetAmount('15000000');
-    setCurrentAmount('0');
+    setTargetAmount(15000000);
+    setCurrentAmount(0);
     setDeadline(defaultDeadline);
     setIcon(GOAL_ICONS[0]);
     setColor(GOAL_COLORS[0]);
@@ -69,8 +70,8 @@ export function GoalsPage() {
   const openEdit = (g: SavingsGoal) => {
     setEditing(g);
     setName(g.name);
-    setTargetAmount(String(g.targetAmount));
-    setCurrentAmount(String(g.currentAmount));
+    setTargetAmount(g.targetAmount);
+    setCurrentAmount(g.currentAmount);
     setDeadline(g.deadline);
     setIcon(g.icon);
     setColor(g.color);
@@ -81,7 +82,7 @@ export function GoalsPage() {
 
   const openContribute = (g: SavingsGoal) => {
     setContributeGoal(g);
-    setDepositAmount('1000000');
+    setDepositAmount(1000000);
     setDepositAccountId(state.accounts[0]?.id ?? '');
     setDepositSubmitted(false);
   };
@@ -89,8 +90,8 @@ export function GoalsPage() {
   const handleSaveGoal = (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
-    const tgt = Number(targetAmount);
-    const cur = Number(currentAmount) || 0;
+    const tgt = typeof targetAmount === 'number' ? targetAmount : 0;
+    const cur = typeof currentAmount === 'number' ? currentAmount : 0;
     if (!name.trim() || !Number.isFinite(tgt) || tgt <= 0 || !deadline) return;
 
     const payload = {
@@ -111,7 +112,7 @@ export function GoalsPage() {
   const handleDeposit = (e: React.FormEvent) => {
     e.preventDefault();
     setDepositSubmitted(true);
-    const amt = Number(depositAmount);
+    const amt = typeof depositAmount === 'number' ? depositAmount : 0;
     if (!contributeGoal || !Number.isFinite(amt) || amt <= 0 || !depositAccountId) return;
     contributeToGoal(contributeGoal.id, amt, depositAccountId);
     setContributeGoal(null);
@@ -364,15 +365,13 @@ export function GoalsPage() {
                 <label htmlFor="goal-target" className="field-label">
                   Nominal Target ({currency})
                 </label>
-                <input
+                <CurrencyInput
                   id="goal-target"
-                  type="number"
-                  min="1"
+                  currency={currency}
                   required
-                  className="input mono-num"
                   value={targetAmount}
-                  onChange={(e) => setTargetAmount(e.target.value)}
-                  aria-invalid={submitted && (!Number(targetAmount) || Number(targetAmount) <= 0) ? 'true' : 'false'}
+                  onChange={setTargetAmount}
+                  aria-invalid={submitted && (!targetAmount || Number(targetAmount) <= 0) ? 'true' : 'false'}
                 />
                 <div className="error-msg">
                   <WarningCircle size={14} weight="fill" aria-hidden="true" />
@@ -383,13 +382,11 @@ export function GoalsPage() {
                 <label htmlFor="goal-current" className="field-label">
                   Dana Terkumpul Saat Ini
                 </label>
-                <input
+                <CurrencyInput
                   id="goal-current"
-                  type="number"
-                  min="0"
-                  className="input mono-num"
+                  currency={currency}
                   value={currentAmount}
-                  onChange={(e) => setCurrentAmount(e.target.value)}
+                  onChange={setCurrentAmount}
                 />
               </div>
             </div>
@@ -486,15 +483,13 @@ export function GoalsPage() {
               <label htmlFor="dep-amount" className="field-label">
                 Nominal Setoran ({currency})
               </label>
-              <input
+              <CurrencyInput
                 id="dep-amount"
-                type="number"
-                min="1"
+                currency={currency}
                 required
-                className="input mono-num"
                 value={depositAmount}
-                onChange={(e) => setDepositAmount(e.target.value)}
-                aria-invalid={depositSubmitted && (!Number(depositAmount) || Number(depositAmount) <= 0) ? 'true' : 'false'}
+                onChange={setDepositAmount}
+                aria-invalid={depositSubmitted && (!depositAmount || Number(depositAmount) <= 0) ? 'true' : 'false'}
               />
               <div className="error-msg">
                 <WarningCircle size={14} weight="fill" aria-hidden="true" />

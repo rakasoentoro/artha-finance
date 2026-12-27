@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowCounterClockwise,
   ArrowsClockwise,
+  Camera,
   CloudCheck,
   Copy,
   Desktop,
@@ -26,11 +26,13 @@ import {
 import { useFinance } from '../context/FinanceContext';
 import type { ColorSchemePreference, CurrencyCode, FamilyMember, FinanceState } from '../types/finance';
 import { downloadFile, exportTransactionsToCSV, getTodayYMD } from '../utils/format';
+import { compressImageToDataUrl } from '../utils/image';
 import { detectPasskeySupport, registerDevicePasskey } from '../utils/passkey';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ModalDialog } from '../components/ModalDialog';
+import { UserAvatar } from '../components/UserAvatar';
 
-const MEMBER_COLORS = ['#2563EB', '#0D9488', '#059669', '#D97706', '#E11D48', '#0284C7'];
+const MEMBER_COLORS = ['#3F6F7D', '#0D9488', '#059669', '#D97706', '#E11D48', '#0284C7'];
 
 export function SettingsPage() {
   const {
@@ -38,23 +40,27 @@ export function SettingsPage() {
     cloudSession,
     syncFromCloud,
     logoutCloudSession,
+    updateUserAvatar,
     updateSettings,
     addMember,
     updateMember,
     deleteMember,
     addCategory,
     importState,
-    resetToDemo,
     clearAllData,
     pushToast,
   } = useFinance();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const memberAvatarInputRef = useRef<HTMLInputElement>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+
   const [systemPrefersDark, setSystemPrefersDark] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)').matches : false
   );
 
-  // Passkey & PIN security state
+  // Personal Biometric & 6-digit Login PIN state
   const [passkeySupported, setPasskeySupported] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [pinModalOpen, setPinModalOpen] = useState(false);
@@ -79,6 +85,7 @@ export function SettingsPage() {
   const [memRole, setMemRole] = useState('');
   const [memEmail, setMemEmail] = useState('');
   const [memColor, setMemColor] = useState(MEMBER_COLORS[0]);
+  const [memAvatar, setMemAvatar] = useState<string | undefined>(undefined);
   const [memSubmitted, setMemSubmitted] = useState(false);
   const [confirmDeleteMember, setConfirmDeleteMember] = useState<FamilyMember | null>(null);
 
@@ -88,7 +95,7 @@ export function SettingsPage() {
   const [catColor, setCatColor] = useState('#059669');
   const [catSubmitted, setCatSubmitted] = useState(false);
 
-  const [confirmMode, setConfirmMode] = useState<'reset' | 'clear' | null>(null);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -151,11 +158,45 @@ export function SettingsPage() {
     }
   };
 
-  const handleChangePin = async (e: React.FormEvent) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarBusy(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 256, 0.82);
+      await updateUserAvatar(dataUrl);
+    } catch {
+      pushToast({ title: 'Gagal memproses foto profil', variant: 'error' });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleMemberAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 256, 0.82);
+      setMemAvatar(dataUrl);
+    } catch {
+      pushToast({ title: 'Gagal memproses foto anggota', variant: 'error' });
+    }
+  };
+
+  const hasPersonalPin = Boolean(cloudSession.user?.hasPin);
+
+  const handleSavePersonalPin = async (e: React.FormEvent) => {
     e.preventDefault();
     setPinError(null);
-    if (currentPin.length !== 6 || newPin.length !== 6) {
-      setPinError('PIN lama dan PIN baru wajib berupa 6 digit angka.');
+
+    if (hasPersonalPin && currentPin.length !== 6) {
+      setPinError('Masukkan PIN pribadi saat ini (6 digit).');
+      return;
+    }
+    if (newPin.length !== 6) {
+      setPinError('PIN login baru wajib berupa 6 digit angka.');
       return;
     }
     if (newPin !== confirmNewPin) {
@@ -164,23 +205,44 @@ export function SettingsPage() {
     }
     setPinBusy(true);
     try {
-      const res = await fetch('/api/auth/change-pin', {
+      const endpoint = hasPersonalPin ? '/api/auth/change-pin' : '/api/auth/setup-pin';
+      const body = hasPersonalPin ? { currentPin, newPin } : { pin: newPin };
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currentPin, newPin }),
+        body: JSON.stringify(body),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setPinError(data.error ?? 'Gagal mengubah PIN.');
+        setPinError(data.error ?? 'Gagal menyimpan PIN login pribadi.');
         return;
       }
       setPinModalOpen(false);
       setCurrentPin('');
       setNewPin('');
       setConfirmNewPin('');
-      pushToast({ title: 'PIN Keluarga berhasil diperbarui', variant: 'success' });
+      await syncFromCloud();
+      pushToast({
+        title: hasPersonalPin ? 'PIN login berhasil diubah' : 'PIN login pribadi aktif',
+        description: 'Anda kini dapat masuk memakai Biometrik atau PIN 6 digit ini.',
+        variant: 'success',
+      });
     } catch {
       setPinError('Gagal menghubungi server.');
+    } finally {
+      setPinBusy(false);
+    }
+  };
+
+  const handleDisablePersonalPin = async () => {
+    setPinBusy(true);
+    try {
+      const res = await fetch('/api/auth/setup-pin', { method: 'DELETE' });
+      if (!res.ok) throw new Error('Gagal menonaktifkan PIN');
+      await syncFromCloud();
+      pushToast({ title: 'PIN login pribadi dinonaktifkan', variant: 'info' });
+    } catch {
+      pushToast({ title: 'Gagal menonaktifkan PIN', variant: 'error' });
     } finally {
       setPinBusy(false);
     }
@@ -422,6 +484,58 @@ export function SettingsPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', maxWidth: 880 }}>
+      {/* Profile Photo Upload Card (Item 17) */}
+      <section className="card">
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, minWidth: 0 }}>
+            <UserAvatar
+              name={cloudSession.user?.name ?? activeMember?.name ?? 'Pengguna'}
+              avatarUrl={cloudSession.user?.avatarUrl ?? activeMember?.avatarUrl}
+              color={activeMember?.color ?? '#3F6F7D'}
+              size={64}
+              rounded="squircle"
+            />
+            <div style={{ minWidth: 0 }}>
+              <h2 className="card-title" style={{ fontSize: '1.05rem' }}>
+                {cloudSession.user?.name ?? activeMember?.name ?? 'Profil Saya'}
+              </h2>
+              <p className="card-description">
+                {cloudSession.user?.email ?? 'Upload foto profil agar tampilan keluarga lebih personal.'}
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/*"
+              className="visually-hidden"
+              onChange={(e) => void handleAvatarUpload(e)}
+            />
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={avatarBusy}
+              onClick={() => avatarInputRef.current?.click()}
+            >
+              <Camera size={15} weight="duotone" aria-hidden="true" />
+              {avatarBusy ? 'Menyimpan...' : 'Upload Foto Profil'}
+            </button>
+            {(cloudSession.user?.avatarUrl || activeMember?.avatarUrl) && (
+              <button
+                type="button"
+                className="btn btn-danger-ghost btn-sm"
+                disabled={avatarBusy}
+                onClick={() => void updateUserAvatar(null)}
+              >
+                Hapus Foto
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
       {/* Connected Email Account & Shared Bookkeeping */}
       {cloudSession.cloudSyncAvailable && cloudSession.user && cloudSession.family && (
         <section className="card">
@@ -669,9 +783,9 @@ export function SettingsPage() {
               <Fingerprint size={19} weight="duotone" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="card-title">Keamanan, PIN & Sidik Jari (Passkey)</h2>
+              <h2 className="card-title">Keamanan Login Pribadi (Biometrik & PIN)</h2>
               <p className="card-description">
-                Masuk 1 sentuhan dengan Sidik Jari / Face ID di HP dan sesi otomatis aktif 90 hari.
+                Masuk cepat menggunakan Sidik Jari / Face ID atau PIN 6 digit pribadi untuk akun Anda.
               </p>
             </div>
           </div>
@@ -711,13 +825,13 @@ export function SettingsPage() {
             <div>
               <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                 {cloudSession.cloudSyncAvailable
-                  ? 'Sinkronisasi Cloud Keluarga Aktif (Sesi 90 Hari)'
+                  ? 'Sinkronisasi Cloud Aktif (Sesi 90 Hari)'
                   : 'Mode Penyimpanan Lokal Perangkat'}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                 {cloudSession.cloudSyncAvailable
-                  ? `Terhubung sebagai ${activeMember?.name ?? 'Keluarga'} · Data otomatis sinkron ke semua HP keluarga.`
-                  : 'Fitur PIN Keluarga & Passkey Sidik Jari aktif otomatis pada URL live.'}
+                  ? `Terhubung sebagai ${cloudSession.user?.name ?? activeMember?.name ?? 'Pengguna'} · Data otomatis sinkron.`
+                  : 'Fitur Biometrik & PIN Login pribadi aktif otomatis pada URL live.'}
               </div>
             </div>
           </div>
@@ -740,7 +854,7 @@ export function SettingsPage() {
                 <Fingerprint size={16} weight="duotone" aria-hidden="true" />
                 {passkeyBusy
                   ? 'Mendaftarkan...'
-                  : `Aktifkan Sidik Jari / Face ID (${activeMember?.name ?? 'Saya'})`}
+                  : 'Aktifkan Sidik Jari / Face ID'}
               </button>
 
               <button
@@ -755,13 +869,24 @@ export function SettingsPage() {
                 }}
               >
                 <Key size={15} weight="duotone" aria-hidden="true" />
-                Ubah PIN Keluarga 6 Digit
+                {hasPersonalPin ? 'Ubah PIN Login 6 Digit' : 'Aktifkan PIN Login 6 Digit'}
               </button>
+
+              {hasPersonalPin && (
+                <button
+                  type="button"
+                  className="btn btn-danger-ghost btn-sm"
+                  disabled={pinBusy}
+                  onClick={() => void handleDisablePersonalPin()}
+                >
+                  Nonaktifkan PIN
+                </button>
+              )}
             </div>
 
             {!passkeySupported && (
               <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Perangkat atau browser saat ini belum mendukung Passkey biometrik; login tetap bisa memakai PIN 6 digit.
+                Perangkat atau browser saat ini belum mendukung biometrik; login tetap bisa memakai email, Google, atau PIN pribadi.
               </p>
             )}
 
@@ -819,9 +944,9 @@ export function SettingsPage() {
               <UsersThree size={18} weight="duotone" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="card-title">Anggota Keluarga & Sumber Dana</h2>
+              <h2 className="card-title">Anggota Keluarga</h2>
               <p className="card-description">
-                Kelola daftar anggota pemilik dompet dalam satu pembukuan keluarga bersama.
+                Kelola daftar anggota. Pemilik dapat mengedit atau menghapus anggota kapan saja.
               </p>
             </div>
           </div>
@@ -832,70 +957,57 @@ export function SettingsPage() {
         </div>
 
         <ul style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {state.members.map((m) => (
-            <li
-              key={m.id}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                padding: '11px 14px',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-subtle)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                <span
-                  style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: 'var(--radius-full)',
-                    background: m.color,
-                    color: '#FFFFFF',
-                    display: 'grid',
-                    placeItems: 'center',
-                    fontSize: '0.8rem',
-                    fontWeight: 700,
-                    flexShrink: 0,
-                  }}
-                  aria-hidden="true"
-                >
-                  {m.name.slice(0, 2).toUpperCase()}
-                </span>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
-                    {m.name}{' '}
-                    <span className="badge badge-neutral" style={{ marginInlineStart: 6 }}>
-                      {m.roleLabel}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                    {m.email ? m.email : m.isSharedPool ? 'Dana bersama seluruh anggota' : 'Profil sumber dana'}
+          {state.members.map((m) => {
+            const ownedCount = state.accounts.filter((a) => a.ownerMemberId === m.id).length;
+            return (
+              <li
+                key={m.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  padding: '11px 14px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-subtle)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                  <UserAvatar name={m.name} avatarUrl={m.avatarUrl} color={m.color} size={36} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
+                      {m.name}{' '}
+                      <span className="badge badge-neutral" style={{ marginInlineStart: 6 }}>
+                        {m.roleLabel}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                      {m.email ? m.email : m.isSharedPool ? 'Dana bersama seluruh anggota' : `${ownedCount} rekening terhubung`}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div style={{ display: 'inline-flex', gap: 4 }}>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon-sm"
-                  onClick={() => openEditMember(m)}
-                  aria-label={`Edit profil ${m.name}`}
-                >
-                  <PencilSimple size={15} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger-ghost btn-icon-sm"
-                  onClick={() => setConfirmDeleteMember(m)}
-                  aria-label={`Hapus anggota ${m.name}`}
-                >
-                  <Trash size={15} aria-hidden="true" />
-                </button>
-              </div>
-            </li>
-          ))}
+                <div style={{ display: 'inline-flex', gap: 4 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon-sm"
+                    onClick={() => openEditMember(m)}
+                    aria-label={`Edit profil ${m.name}`}
+                  >
+                    <PencilSimple size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger-ghost btn-icon-sm"
+                    onClick={() => setConfirmDeleteMember(m)}
+                    aria-label={`Hapus anggota ${m.name}`}
+                  >
+                    <Trash size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       </section>
 
@@ -1076,7 +1188,7 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* Data Backup & Reset */}
+      {/* Data Backup & Reset (Pulihkan Data Demo removed per Item 12) */}
       <section className="card">
         <div className="card-header">
           <div>
@@ -1127,17 +1239,8 @@ export function SettingsPage() {
         >
           <button
             type="button"
-            className="btn btn-secondary"
-            onClick={() => setConfirmMode('reset')}
-          >
-            <ArrowCounterClockwise size={16} weight="bold" aria-hidden="true" />
-            Pulihkan Data Demo
-          </button>
-
-          <button
-            type="button"
             className="btn btn-danger-ghost"
-            onClick={() => setConfirmMode('clear')}
+            onClick={() => setConfirmClearOpen(true)}
           >
             <Trash size={16} weight="bold" aria-hidden="true" />
             Mulai dari Nol (Kosongkan)
@@ -1145,35 +1248,37 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* Change PIN Modal */}
+      {/* Personal Login PIN Modal */}
       <ModalDialog
         open={pinModalOpen}
         onClose={() => setPinModalOpen(false)}
-        title="Ubah PIN Keluarga 6 Digit"
+        title={hasPersonalPin ? 'Ubah PIN Login Pribadi' : 'Aktifkan PIN Login 6 Digit'}
         size="sm"
       >
-        <form onSubmit={(e) => void handleChangePin(e)} noValidate>
+        <form onSubmit={(e) => void handleSavePersonalPin(e)} noValidate>
           <div className="dialog-body form-grid">
-            <div className="field">
-              <label htmlFor="pin-curr" className="field-label">
-                PIN Saat Ini
-              </label>
-              <input
-                id="pin-curr"
-                type="password"
-                inputMode="numeric"
-                maxLength={6}
-                required
-                className="input mono-num"
-                style={{ letterSpacing: '0.35em', textAlign: 'center', fontWeight: 700 }}
-                placeholder="••••••"
-                value={currentPin}
-                onChange={(e) => setCurrentPin(digitsOnly(e.target.value))}
-              />
-            </div>
+            {hasPersonalPin && (
+              <div className="field">
+                <label htmlFor="pin-curr" className="field-label">
+                  PIN Saat Ini
+                </label>
+                <input
+                  id="pin-curr"
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  className="input mono-num"
+                  style={{ letterSpacing: '0.35em', textAlign: 'center', fontWeight: 700 }}
+                  placeholder="••••••"
+                  value={currentPin}
+                  onChange={(e) => setCurrentPin(digitsOnly(e.target.value))}
+                />
+              </div>
+            )}
             <div className="field">
               <label htmlFor="pin-new" className="field-label">
-                PIN Baru (6 Digit)
+                {hasPersonalPin ? 'PIN Baru (6 Digit)' : 'Buat PIN Login (6 Digit)'}
               </label>
               <input
                 id="pin-new"
@@ -1190,7 +1295,7 @@ export function SettingsPage() {
             </div>
             <div className="field">
               <label htmlFor="pin-new-confirm" className="field-label">
-                Ulangi PIN Baru
+                Ulangi PIN
               </label>
               <input
                 id="pin-new-confirm"
@@ -1229,13 +1334,13 @@ export function SettingsPage() {
               Batal
             </button>
             <button type="submit" className="btn btn-primary" disabled={pinBusy}>
-              {pinBusy ? 'Menyimpan...' : 'Simpan PIN Baru'}
+              {pinBusy ? 'Menyimpan...' : 'Simpan PIN'}
             </button>
           </div>
         </form>
       </ModalDialog>
 
-      {/* Add / Edit Family Member Modal */}
+      {/* Add / Edit Family Member Modal (with avatar upload) */}
       <ModalDialog
         open={memberModalOpen}
         onClose={() => setMemberModalOpen(false)}
@@ -1244,9 +1349,39 @@ export function SettingsPage() {
       >
         <form onSubmit={handleSaveMember} noValidate>
           <div className="dialog-body form-grid">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+              <UserAvatar name={memName || 'A'} avatarUrl={memAvatar} color={memColor} size={52} />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  ref={memberAvatarInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="visually-hidden"
+                  onChange={(e) => void handleMemberAvatarUpload(e)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => memberAvatarInputRef.current?.click()}
+                >
+                  <Camera size={14} weight="duotone" aria-hidden="true" />
+                  Pilih Foto
+                </button>
+                {memAvatar && (
+                  <button
+                    type="button"
+                    className="btn btn-danger-ghost btn-sm"
+                    onClick={() => setMemAvatar(undefined)}
+                  >
+                    Hapus
+                  </button>
+                )}
+              </div>
+            </div>
+
             <div className="field">
               <label htmlFor="mem-name" className="field-label">
-                Nama Anggota / Sumber
+                Nama Anggota
               </label>
               <input
                 id="mem-name"
@@ -1326,32 +1461,83 @@ export function SettingsPage() {
         </form>
       </ModalDialog>
 
-      <ConfirmDialog
+      {/* Flexible Delete Member Modal (Items 1 & 11 — owner can always delete Anggota A / B) */}
+      <ModalDialog
         open={Boolean(confirmDeleteMember)}
         onClose={() => setConfirmDeleteMember(null)}
-        onConfirm={() => {
-          if (confirmDeleteMember) deleteMember(confirmDeleteMember.id);
-        }}
         title="Hapus Anggota Keluarga?"
-        message={`Profil "${confirmDeleteMember?.name ?? ''}" akan dihapus dari daftar anggota keluarga.`}
-        confirmLabel="Hapus"
-      />
+        size="sm"
+      >
+        {confirmDeleteMember && (() => {
+          const ownedCount = state.accounts.filter((a) => a.ownerMemberId === confirmDeleteMember.id).length;
+          return (
+            <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                {ownedCount > 0 ? (
+                  <>
+                    <strong>{confirmDeleteMember.name}</strong> saat ini masih memiliki{' '}
+                    <strong>{ownedCount} rekening</strong>. Pilih cara menghapusnya:
+                  </>
+                ) : (
+                  <>
+                    Profil <strong>{confirmDeleteMember.name}</strong> akan dihapus dari daftar anggota keluarga.
+                  </>
+                )}
+              </p>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {ownedCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ width: '100%' }}
+                    onClick={() => {
+                      deleteMember(confirmDeleteMember.id, {
+                        deleteOwnedAccounts: false,
+                        reassignToMemberId: cloudSession.user?.memberId ?? state.settings.activeMemberId,
+                      });
+                      setConfirmDeleteMember(null);
+                    }}
+                  >
+                    Hapus Anggota & Pindahkan Rekening ke Saya
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  style={{ width: '100%' }}
+                  onClick={() => {
+                    deleteMember(confirmDeleteMember.id, {
+                      deleteOwnedAccounts: ownedCount > 0,
+                    });
+                    setConfirmDeleteMember(null);
+                  }}
+                >
+                  {ownedCount > 0 ? 'Hapus Anggota & Rekeningnya' : 'Ya, Hapus Anggota'}
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setConfirmDeleteMember(null)}
+                >
+                  Batal
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </ModalDialog>
 
       <ConfirmDialog
-        open={confirmMode !== null}
-        onClose={() => setConfirmMode(null)}
-        onConfirm={() => {
-          if (confirmMode === 'reset') resetToDemo();
-          if (confirmMode === 'clear') clearAllData();
-        }}
-        title={confirmMode === 'reset' ? 'Pulihkan Data Demo?' : 'Kosongkan Semua Data?'}
-        message={
-          confirmMode === 'reset'
-            ? 'Seluruh catatan saat ini akan diganti dengan data simulasi contoh 6 bulan keluarga.'
-            : 'Semua transaksi, anggaran, target, dan jadwal rutin keluarga akan dihapus permanen. Pastikan Anda sudah mengunduh backup JSON terlebih dahulu.'
-        }
-        confirmLabel={confirmMode === 'reset' ? 'Pulihkan Demo' : 'Kosongkan Data'}
-        danger={confirmMode === 'clear'}
+        open={confirmClearOpen}
+        onClose={() => setConfirmClearOpen(false)}
+        onConfirm={clearAllData}
+        title="Kosongkan Semua Data?"
+        message="Semua transaksi, anggaran, target, dan jadwal rutin keluarga akan dihapus permanen. Pastikan Anda sudah mengunduh backup JSON terlebih dahulu."
+        confirmLabel="Kosongkan Data"
+        danger
       />
 
       <ConfirmDialog

@@ -87,18 +87,39 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       .run();
 
     const config = await getOrCreateAuthConfig(db);
+    const matchedUser = await db
+      .prepare('SELECT id, email, name, family_id, member_id, role FROM users WHERE member_id = ?')
+      .bind(stored.member_id)
+      .first<{
+        id: string;
+        email: string;
+        name: string;
+        family_id: string;
+        member_id: string;
+        role: string;
+      }>();
+
     const cookie = await createSessionCookie(
       context.request,
       config.session_secret,
-      stored.member_id,
-      stored.member_name
+      matchedUser?.member_id ?? stored.member_id,
+      matchedUser?.name ?? stored.member_name,
+      matchedUser
+        ? {
+            userId: matchedUser.id,
+            email: matchedUser.email,
+            familyId: matchedUser.family_id,
+            role: matchedUser.role === 'member' ? 'member' : 'owner',
+          }
+        : undefined
     );
 
     return jsonResponse(
       {
         ok: true,
-        memberId: stored.member_id,
-        memberName: stored.member_name,
+        memberId: matchedUser?.member_id ?? stored.member_id,
+        memberName: matchedUser?.name ?? stored.member_name,
+        email: matchedUser?.email ?? null,
       },
       200,
       { 'Set-Cookie': cookie }

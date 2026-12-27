@@ -1,9 +1,19 @@
 import React, { useState } from 'react';
-import { ArrowsLeftRight, ArrowDownLeft, ArrowUpRight, WarningCircle } from '@phosphor-icons/react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  ArrowsLeftRight,
+  Scan,
+  WarningCircle,
+} from '@phosphor-icons/react';
 import { ModalDialog } from './ModalDialog';
+import { CurrencyInput } from './CurrencyInput';
+import { BrandLogo } from './BrandLogo';
 import { useFinance } from '../context/FinanceContext';
+import { detectBrandKey } from '../data/brandCatalog';
 import type { Transaction, TransactionType } from '../types/finance';
-import { getTodayYMD, formatCurrency } from '../utils/format';
+import type { ReceiptPrefill } from './ReceiptScannerModal';
+import { formatCurrency, getAccountBalance, getTodayYMD } from '../utils/format';
 
 interface TransactionModalProps {
   open: boolean;
@@ -11,6 +21,8 @@ interface TransactionModalProps {
   editing?: Transaction | null;
   defaultType?: TransactionType;
   defaultAccountId?: string;
+  prefill?: ReceiptPrefill | null;
+  onOpenScanner?: () => void;
 }
 
 const QUICK_AMOUNTS_IDR = [50000, 100000, 250000, 500000, 1000000];
@@ -20,36 +32,39 @@ function TransactionFormBody({
   editing,
   defaultType = 'expense',
   defaultAccountId,
+  prefill,
+  onOpenScanner,
 }: Omit<TransactionModalProps, 'open'>) {
   const { state, addTransaction, updateTransaction } = useFinance();
 
-  const initialType: TransactionType = editing ? editing.type : defaultType;
+  const initialType: TransactionType = editing
+    ? editing.type
+    : (prefill?.type ?? defaultType);
   const activeMemberAcc = state.accounts.find((a) => a.ownerMemberId === state.settings.activeMemberId);
   const initialAccount = editing
     ? editing.accountId
     : defaultAccountId || activeMemberAcc?.id || state.accounts[0]?.id || '';
-  const initialAccObj = state.accounts.find((a) => a.id === initialAccount);
-  const initialMember = editing
-    ? (editing.memberId ?? initialAccObj?.ownerMemberId ?? state.settings.activeMemberId)
-    : (initialAccObj?.ownerMemberId ?? state.settings.activeMemberId ?? state.members[0]?.id ?? '');
   const initialToAccount = editing
     ? (editing.toAccountId ?? state.accounts.find((a) => a.id !== initialAccount)?.id ?? initialAccount)
     : (state.accounts.find((a) => a.id !== initialAccount)?.id ?? initialAccount);
   const initialCategory = editing
     ? editing.categoryId
-    : (state.categories.find((c) =>
-        initialType === 'income' ? c.type === 'income' : c.type === 'expense'
-      )?.id ?? '');
+    : (prefill?.categoryId ??
+      state.categories.find((c) => (initialType === 'income' ? c.type === 'income' : c.type === 'expense'))?.id ??
+      '');
 
   const [type, setType] = useState<TransactionType>(initialType);
-  const [amount, setAmount] = useState(editing ? String(editing.amount) : '');
-  const [date, setDate] = useState(editing ? editing.date : getTodayYMD());
-  const [description, setDescription] = useState(editing ? editing.description : '');
-  const [merchant, setMerchant] = useState(editing?.merchant ?? '');
+  const [amount, setAmount] = useState<number | ''>(
+    editing ? editing.amount : (prefill?.amount ?? '')
+  );
+  const [date, setDate] = useState(editing ? editing.date : (prefill?.date ?? getTodayYMD()));
+  const [description, setDescription] = useState(
+    editing ? editing.description : (prefill?.description ?? '')
+  );
+  const [merchant, setMerchant] = useState(editing?.merchant ?? prefill?.merchant ?? '');
   const [categoryId, setCategoryId] = useState(initialCategory);
   const [accountId, setAccountId] = useState(initialAccount);
   const [toAccountId, setToAccountId] = useState(initialToAccount);
-  const [memberId, setMemberId] = useState(initialMember);
   const [notes, setNotes] = useState(editing?.notes ?? '');
   const [submitted, setSubmitted] = useState(false);
 
@@ -67,19 +82,13 @@ function TransactionFormBody({
     }
   };
 
-  const handleAccountChange = (nextAccId: string) => {
-    setAccountId(nextAccId);
-    const acc = state.accounts.find((a) => a.id === nextAccId);
-    if (acc?.ownerMemberId) {
-      setMemberId(acc.ownerMemberId);
-    }
-  };
-
-  const parsedAmount = Number(amount);
+  const parsedAmount = typeof amount === 'number' ? amount : 0;
   const sameTransferAccounts = type === 'transfer' && accountId === toAccountId;
   const amountInvalid = submitted && (!Number.isFinite(parsedAmount) || parsedAmount <= 0);
   const descInvalid = submitted && description.trim().length === 0;
   const transferInvalid = submitted && sameTransferAccounts;
+
+  const detectedBrand = detectBrandKey(`${merchant} ${description}`);
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -91,17 +100,21 @@ function TransactionFormBody({
       return;
     }
 
+    const pickedAcc = state.accounts.find((a) => a.id === accountId);
+
     const payload = {
       type,
       amount: parsedAmount,
       date,
       description: description.trim(),
-      merchant: merchant.trim() || undefined,
+      merchant: type === 'transfer' ? undefined : merchant.trim() || undefined,
       categoryId: type === 'transfer' ? 'cat-saving-alloc' : categoryId,
       accountId,
       toAccountId: type === 'transfer' ? toAccountId : undefined,
-      memberId: memberId || undefined,
+      // Single source of truth: member attribution is derived automatically from the chosen account
+      memberId: pickedAcc?.ownerMemberId ?? state.settings.activeMemberId,
       notes: notes.trim() || undefined,
+      receiptNote: prefill?.receiptNote,
     };
 
     if (editing) {
@@ -112,9 +125,37 @@ function TransactionFormBody({
     onClose();
   };
 
+  const formatAccountOption = (aId: string) => {
+    const a = state.accounts.find((x) => x.id === aId);
+    if (!a) return '';
+    const bal = getAccountBalance(a, state.transactions);
+    const owner = memberNameMap.get(a.ownerMemberId) ?? 'Keluarga';
+    return `${a.name} · ${owner.split(' ')[0]} (${formatCurrency(bal, state.settings.currency, state.settings.privacyMode)})`;
+  };
+
   return (
     <form onSubmit={handleSubmit} noValidate>
       <div className="dialog-body form-grid">
+        {/* Scan Nota shortcut (for new non-transfer transactions) */}
+        {!editing && type !== 'transfer' && onOpenScanner && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{
+              width: '100%',
+              minHeight: 42,
+              justifyContent: 'center',
+              borderStyle: 'dashed',
+              borderColor: 'var(--hero-teal)',
+              color: 'var(--text-primary)',
+            }}
+            onClick={onOpenScanner}
+          >
+            <Scan size={17} weight="duotone" color="var(--hero-teal)" aria-hidden="true" />
+            Scan Nota (Kamera / Galeri)
+          </button>
+        )}
+
         {/* Type switcher */}
         <div className="field">
           <span className="field-label">Jenis Transaksi</span>
@@ -122,62 +163,53 @@ function TransactionFormBody({
             <button
               type="button"
               className="segmented-btn"
-              style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+              style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
               aria-pressed={type === 'expense'}
               onClick={() => handleTypeSwitch('expense')}
             >
-              <ArrowUpRight size={15} weight="bold" aria-hidden="true" />
-              Pengeluaran
+              <ArrowUpRight size={14} weight="bold" aria-hidden="true" />
+              Keluar
             </button>
             <button
               type="button"
               className="segmented-btn"
-              style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+              style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
               aria-pressed={type === 'income'}
               onClick={() => handleTypeSwitch('income')}
             >
-              <ArrowDownLeft size={15} weight="bold" aria-hidden="true" />
-              Pemasukan
+              <ArrowDownLeft size={14} weight="bold" aria-hidden="true" />
+              Masuk
             </button>
             <button
               type="button"
               className="segmented-btn"
-              style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+              style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
               aria-pressed={type === 'transfer'}
               onClick={() => handleTypeSwitch('transfer')}
             >
-              <ArrowsLeftRight size={15} weight="bold" aria-hidden="true" />
+              <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
               Transfer
             </button>
           </div>
         </div>
 
-        {/* Amount */}
+        {/* Auto-formatted Amount (Item 5: Rp. 120.000) */}
         <div className="field">
           <label htmlFor="tx-amount" className="field-label">
             Nominal ({state.settings.currency})
           </label>
-          <span id="tx-amount-hint" className="field-hint">
-            Masukkan angka positif tanpa titik atau koma pemisah ribuan.
-          </span>
-          <input
+          <CurrencyInput
             id="tx-amount"
-            type="number"
-            inputMode="numeric"
-            min="1"
-            step="any"
+            currency={state.settings.currency}
             required
-            className="input mono-num"
-            style={{ fontSize: '1.125rem', fontWeight: 600 }}
-            placeholder="Contoh: 150000"
+            style={{ fontSize: '1.22rem', fontWeight: 700, minHeight: 48 }}
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            aria-describedby={amountInvalid ? 'tx-amount-hint tx-amount-err' : 'tx-amount-hint'}
+            onChange={setAmount}
             aria-invalid={amountInvalid ? 'true' : 'false'}
           />
           <div id="tx-amount-err" className="error-msg">
             <WarningCircle size={15} weight="fill" aria-hidden="true" />
-            <span>Nominal wajib diisi dan harus lebih besar dari 0.</span>
+            <span>Nominal wajib diisi dan lebih besar dari 0.</span>
           </div>
           {state.settings.currency === 'IDR' && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
@@ -186,8 +218,8 @@ function TransactionFormBody({
                   key={preset}
                   type="button"
                   className="btn btn-secondary btn-sm mono-num"
-                  style={{ minHeight: 28, padding: '0 10px', fontSize: '0.75rem' }}
-                  onClick={() => setAmount(String(preset))}
+                  style={{ minHeight: 28, padding: '0 10px', fontSize: '0.73rem' }}
+                  onClick={() => setAmount(preset)}
                 >
                   {formatCurrency(preset, 'IDR')}
                 </button>
@@ -207,15 +239,14 @@ function TransactionFormBody({
               type="text"
               required
               className="input"
-              placeholder={type === 'transfer' ? 'Setor ke kas bersama keluarga' : 'Belanja dapur / Gaji / Tagihan'}
+              placeholder={type === 'transfer' ? 'Setor ke kas bersama' : 'Belanja sayur / Netflix / Gaji'}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              aria-describedby={descInvalid ? 'tx-desc-err' : undefined}
               aria-invalid={descInvalid ? 'true' : 'false'}
             />
-            <div id="tx-desc-err" className="error-msg">
+            <div className="error-msg">
               <WarningCircle size={15} weight="fill" aria-hidden="true" />
-              <span>Deskripsi transaksi tidak boleh kosong.</span>
+              <span>Deskripsi transaksi wajib diisi.</span>
             </div>
           </div>
 
@@ -234,29 +265,29 @@ function TransactionFormBody({
           </div>
         </div>
 
-        {/* Accounts & Category */}
+        {/* Simplified Source Selection (Items 6, 9, 10) */}
         {type === 'transfer' ? (
           <div className="form-row-2">
             <div className="field">
               <label htmlFor="tx-acc-from" className="field-label">
-                Dari Dompet
+                Dari Rekening
               </label>
               <select
                 id="tx-acc-from"
                 className="select"
                 value={accountId}
-                onChange={(e) => handleAccountChange(e.target.value)}
+                onChange={(e) => setAccountId(e.target.value)}
               >
                 {state.accounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name} ({memberNameMap.get(a.ownerMemberId) ?? 'Keluarga'})
+                    {formatAccountOption(a.id)}
                   </option>
                 ))}
               </select>
             </div>
             <div className="field">
               <label htmlFor="tx-acc-to" className="field-label">
-                Ke Dompet Tujuan
+                Ke Rekening Tujuan
               </label>
               <select
                 id="tx-acc-to"
@@ -264,94 +295,77 @@ function TransactionFormBody({
                 value={toAccountId}
                 onChange={(e) => setToAccountId(e.target.value)}
                 aria-invalid={transferInvalid ? 'true' : 'false'}
-                aria-describedby={transferInvalid ? 'tx-transfer-err' : undefined}
               >
                 {state.accounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name} ({memberNameMap.get(a.ownerMemberId) ?? 'Keluarga'})
+                    {formatAccountOption(a.id)}
                   </option>
                 ))}
               </select>
-              <div id="tx-transfer-err" className="error-msg">
+              <div className="error-msg">
                 <WarningCircle size={15} weight="fill" aria-hidden="true" />
-                <span>Dompet tujuan harus berbeda dari dompet asal.</span>
+                <span>Rekening tujuan harus berbeda dari asal.</span>
               </div>
             </div>
           </div>
         ) : (
-          <div className="form-row-2">
-            <div className="field">
-              <label htmlFor="tx-cat" className="field-label">
-                Kategori
-              </label>
-              <select
-                id="tx-cat"
-                className="select"
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-              >
-                {availableCategories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+          <>
+            <div className="form-row-2">
+              <div className="field">
+                <label htmlFor="tx-cat" className="field-label">
+                  Kategori
+                </label>
+                <select
+                  id="tx-cat"
+                  className="select"
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.target.value)}
+                >
+                  {availableCategories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label htmlFor="tx-account" className="field-label">
+                  Rekening / Dompet
+                </label>
+                <select
+                  id="tx-account"
+                  className="select"
+                  value={accountId}
+                  onChange={(e) => setAccountId(e.target.value)}
+                >
+                  {state.accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {formatAccountOption(a.id)}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="field">
-              <label htmlFor="tx-account" className="field-label">
-                Dompet / Sumber Dana
+              <label htmlFor="tx-merchant" className="field-label">
+                Produk / Merchant <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(opsional, logo otomatis)</span>
               </label>
-              <select
-                id="tx-account"
-                className="select"
-                value={accountId}
-                onChange={(e) => handleAccountChange(e.target.value)}
-              >
-                {state.accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} ({memberNameMap.get(a.ownerMemberId) ?? 'Keluarga'})
-                  </option>
-                ))}
-              </select>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                {detectedBrand && <BrandLogo brandKey={detectedBrand} size={36} />}
+                <input
+                  id="tx-merchant"
+                  type="text"
+                  className="input"
+                  placeholder="Netflix, YouTube, GoPay, Indomaret, PLN..."
+                  value={merchant}
+                  onChange={(e) => setMerchant(e.target.value)}
+                />
+              </div>
             </div>
-          </div>
+          </>
         )}
-
-        {/* Member Attribution & Merchant */}
-        <div className="form-row-2">
-          <div className="field">
-            <label htmlFor="tx-member" className="field-label">
-              {type === 'income' ? 'Pemasukan Dari Anggota' : 'Anggota / Sumber Dana'}
-            </label>
-            <select
-              id="tx-member"
-              className="select"
-              value={memberId}
-              onChange={(e) => setMemberId(e.target.value)}
-            >
-              {state.members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} ({m.roleLabel})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="field">
-            <label htmlFor="tx-merchant" className="field-label">
-              Merchant / Sumber <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(opsional)</span>
-            </label>
-            <input
-              id="tx-merchant"
-              type="text"
-              className="input"
-              placeholder="Tokopedia, Superindo, dll."
-              value={merchant}
-              onChange={(e) => setMerchant(e.target.value)}
-            />
-          </div>
-        </div>
 
         {/* Notes */}
         <div className="field">
@@ -373,7 +387,7 @@ function TransactionFormBody({
         <button type="button" className="btn btn-secondary" onClick={onClose}>
           Batal
         </button>
-        <button type="submit" className="btn btn-primary">
+        <button type="submit" className="btn btn-primary" disabled={state.accounts.length === 0}>
           {editing ? 'Simpan Perubahan' : 'Simpan Transaksi'}
         </button>
       </div>
@@ -387,19 +401,23 @@ export function TransactionModal({
   editing,
   defaultType = 'expense',
   defaultAccountId,
+  prefill,
+  onOpenScanner,
 }: TransactionModalProps) {
   return (
     <ModalDialog
       open={open}
       onClose={onClose}
-      title={editing ? 'Edit Transaksi' : 'Catat Transaksi Keluarga'}
+      title={editing ? 'Edit Transaksi' : 'Catat Transaksi'}
     >
       <TransactionFormBody
-        key={`${editing?.id ?? 'new'}-${defaultType}-${defaultAccountId ?? ''}`}
+        key={`${editing?.id ?? 'new'}-${defaultType}-${defaultAccountId ?? ''}-${prefill?.amount ?? ''}-${prefill?.merchant ?? ''}`}
         onClose={onClose}
         editing={editing}
         defaultType={defaultType}
         defaultAccountId={defaultAccountId}
+        prefill={prefill}
+        onOpenScanner={onOpenScanner}
       />
     </ModalDialog>
   );

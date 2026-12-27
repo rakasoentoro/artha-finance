@@ -18,6 +18,35 @@ import { advanceDueDate, getTodayYMD } from '../utils/format';
 
 const STORAGE_KEY = 'artha-finance-family-v3';
 const THEME_KEY = 'artha-color-scheme';
+export const LAST_USER_KEY = 'artha_last_user';
+
+export interface RememberedUser {
+  email: string;
+  name: string;
+  avatarUrl?: string | null;
+  hasPin?: boolean;
+}
+
+export function getRememberedUser(): RememberedUser | null {
+  try {
+    const raw = localStorage.getItem(LAST_USER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as RememberedUser;
+    if (parsed && typeof parsed.email === 'string' && parsed.email.includes('@')) return parsed;
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
+function saveRememberedUser(user: RememberedUser | null): void {
+  try {
+    if (!user) return;
+    localStorage.setItem(LAST_USER_KEY, JSON.stringify(user));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function applyColorScheme(pref: ColorSchemePreference): void {
   const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
@@ -60,7 +89,7 @@ export function normalizeFinanceState(raw: Partial<FinanceState>): FinanceState 
   const settings: AppSettings = {
     ...fallback.settings,
     ...(raw.settings ?? {}),
-    familyName: raw.settings?.familyName || 'Keluarga Raka',
+    familyName: raw.settings?.familyName || 'Keluarga Artha',
     activeMemberId: raw.settings?.activeMemberId || fallbackMemberId,
   };
 
@@ -98,11 +127,21 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+export interface DeleteMemberOptions {
+  deleteOwnedAccounts?: boolean;
+  reassignToMemberId?: string;
+}
+
+export interface DeleteAccountOptions {
+  forceDeleteTransactions?: boolean;
+}
+
 interface FinanceContextValue {
   state: FinanceState;
   cloudSession: CloudSessionInfo;
   syncFromCloud: () => Promise<void>;
   logoutCloudSession: () => Promise<void>;
+  updateUserAvatar: (avatarUrl: string | null) => Promise<boolean>;
   toasts: ToastMessage[];
   dismissToast: (id: string) => void;
   pushToast: (toast: Omit<ToastMessage, 'id'>) => void;
@@ -110,7 +149,7 @@ interface FinanceContextValue {
   // Family Members
   addMember: (member: Omit<FamilyMember, 'id'>) => void;
   updateMember: (id: string, patch: Partial<Omit<FamilyMember, 'id'>>) => void;
-  deleteMember: (id: string) => boolean;
+  deleteMember: (id: string, options?: DeleteMemberOptions) => boolean;
 
   // Transactions
   addTransaction: (tx: Omit<Transaction, 'id' | 'createdAt'>) => void;
@@ -120,7 +159,7 @@ interface FinanceContextValue {
   // Accounts
   addAccount: (acc: Omit<Account, 'id'>) => void;
   updateAccount: (id: string, acc: Partial<Omit<Account, 'id'>>) => void;
-  deleteAccount: (id: string) => boolean;
+  deleteAccount: (id: string, options?: DeleteAccountOptions) => boolean;
 
   // Budgets
   upsertBudget: (budget: Omit<Budget, 'id'> & { id?: string }) => void;
@@ -145,7 +184,6 @@ interface FinanceContextValue {
   updateSettings: (patch: Partial<AppSettings>) => void;
   togglePrivacyMode: () => void;
   importState: (data: FinanceState) => void;
-  resetToDemo: () => void;
   clearAllData: () => void;
 }
 
@@ -160,6 +198,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     pinConfigured: false,
     hasUsers: false,
     hasPasskeys: false,
+    googleClientId: null,
     authenticated: false,
     authorized: false,
     memberId: null,
@@ -250,6 +289,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         pinConfigured: boolean;
         hasUsers?: boolean;
         hasPasskeys: boolean;
+        googleClientId?: string | null;
         authenticated: boolean;
         authorized: boolean;
         memberId: string | null;
@@ -266,6 +306,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           pinConfigured: false,
           hasUsers: false,
           hasPasskeys: false,
+          googleClientId: me.googleClientId ?? null,
           authenticated: false,
           authorized: false,
           memberId: null,
@@ -288,6 +329,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           pinConfigured: me.pinConfigured,
           hasUsers: Boolean(me.hasUsers),
           hasPasskeys: me.hasPasskeys,
+          googleClientId: me.googleClientId ?? null,
           authenticated: false,
           authorized: false,
           memberId: null,
@@ -302,6 +344,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      if (me.user) {
+        saveRememberedUser({
+          email: me.user.email,
+          name: me.user.name,
+          avatarUrl: me.user.avatarUrl ?? null,
+          hasPin: Boolean(me.user.hasPin),
+        });
+      }
+
       setCloudSession((prev) => ({
         ...prev,
         checking: false,
@@ -309,6 +360,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         pinConfigured: me.pinConfigured,
         hasUsers: Boolean(me.hasUsers),
         hasPasskeys: me.hasPasskeys,
+        googleClientId: me.googleClientId ?? null,
         authenticated: true,
         authorized: true,
         memberId: me.memberId,
@@ -333,23 +385,43 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       if (payload.initialized && payload.state) {
         const normalized = normalizeFinanceState(payload.state);
-        let addedMember = false;
+        let changed = false;
+
+        // Sync connected account avatars into family members
+        const connectedList = me.family?.connectedAccounts ?? [];
+        for (const conn of connectedList) {
+          const idx = normalized.members.findIndex(
+            (m) => m.id === conn.memberId || (m.email && m.email.toLowerCase() === conn.email.toLowerCase())
+          );
+          if (idx !== -1 && conn.avatarUrl && normalized.members[idx].avatarUrl !== conn.avatarUrl) {
+            normalized.members = normalized.members.map((m, i) =>
+              i === idx ? { ...m, avatarUrl: conn.avatarUrl ?? undefined } : m
+            );
+            changed = true;
+          }
+        }
+
         if (me.user) {
           const emailLower = me.user.email.toLowerCase();
           let matched = normalized.members.find(
             (m) => m.id === me.user!.memberId || (m.email && m.email.toLowerCase() === emailLower)
           );
           if (!matched) {
-            const palette = ['#2563EB', '#0D9488', '#059669', '#D97706', '#E11D48', '#0284C7'];
+            const palette = ['#3F6F7D', '#0D9488', '#059669', '#D97706', '#E11D48', '#0284C7'];
             matched = {
               id: me.user.memberId,
               name: me.user.name,
               roleLabel: me.user.role === 'owner' ? 'Pemilik' : 'Anggota',
               email: me.user.email,
+              avatarUrl: me.user.avatarUrl ?? undefined,
               color: palette[normalized.members.length % palette.length],
             };
             normalized.members = [...normalized.members, matched];
-            addedMember = true;
+            changed = true;
+          } else if (me.user.avatarUrl && matched.avatarUrl !== me.user.avatarUrl) {
+            matched = { ...matched, avatarUrl: me.user.avatarUrl };
+            normalized.members = normalized.members.map((m) => (m.id === matched!.id ? matched! : m));
+            changed = true;
           }
           normalized.settings.activeMemberId = matched.id;
           normalized.settings.userName = matched.name;
@@ -363,7 +435,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             normalized.settings.userName = matched.name;
           }
         }
-        skipNextUploadRef.current = !addedMember;
+
+        skipNextUploadRef.current = !changed;
         setState(normalized);
         setCloudSession({
           checking: false,
@@ -371,6 +444,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           pinConfigured: me.pinConfigured,
           hasUsers: Boolean(me.hasUsers),
           hasPasskeys: me.hasPasskeys,
+          googleClientId: me.googleClientId ?? null,
           authenticated: true,
           authorized: true,
           memberId: me.memberId,
@@ -383,7 +457,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           lastUpdatedBy: payload.updatedBy,
         });
       } else {
-        // Brand-new family ledger: initialize cleanly with the logged-in user instead of leaking local cache
         const freshState = me.user
           ? (() => {
               const base = createEmptyState();
@@ -393,12 +466,13 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
                   name: me.user.name,
                   roleLabel: me.user.role === 'owner' ? 'Pemilik' : 'Anggota',
                   email: me.user.email,
-                  color: '#2563EB',
+                  avatarUrl: me.user.avatarUrl ?? undefined,
+                  color: '#3F6F7D',
                 },
                 {
                   id: 'mem-shared',
                   name: 'Kas Bersama',
-                  roleLabel: 'Rekening Gabungan',
+                  roleLabel: 'Dana Keluarga',
                   color: '#059669',
                   isSharedPool: true,
                 },
@@ -460,6 +534,64 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
+  const updateUserAvatar = useCallback(
+    async (avatarUrl: string | null): Promise<boolean> => {
+      try {
+        if (cloudSession.cloudSyncAvailable && cloudSession.user) {
+          const res = await fetch('/api/profile/avatar', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ avatarUrl }),
+          });
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          if (!res.ok) {
+            pushToast({
+              title: 'Gagal menyimpan foto profil',
+              description: data.error ?? 'Coba ulangi beberapa saat lagi.',
+              variant: 'error',
+            });
+            return false;
+          }
+          setCloudSession((prev) => ({
+            ...prev,
+            user: prev.user ? { ...prev.user, avatarUrl } : null,
+            family: prev.family
+              ? {
+                  ...prev.family,
+                  connectedAccounts: prev.family.connectedAccounts.map((c) =>
+                    c.id === prev.user?.id ? { ...c, avatarUrl } : c
+                  ),
+                }
+              : null,
+          }));
+          saveRememberedUser({
+            email: cloudSession.user.email,
+            name: cloudSession.user.name,
+            avatarUrl,
+            hasPin: Boolean(cloudSession.user.hasPin),
+          });
+        }
+
+        const targetMemberId = cloudSession.user?.memberId ?? state.settings.activeMemberId;
+        setState((prev) => ({
+          ...prev,
+          members: prev.members.map((m) =>
+            m.id === targetMemberId ? { ...m, avatarUrl: avatarUrl ?? undefined } : m
+          ),
+        }));
+        pushToast({
+          title: avatarUrl ? 'Foto profil diperbarui' : 'Foto profil dihapus',
+          variant: 'success',
+        });
+        return true;
+      } catch {
+        pushToast({ title: 'Gagal mengunggah foto profil', variant: 'error' });
+        return false;
+      }
+    },
+    [cloudSession.cloudSyncAvailable, cloudSession.user, state.settings.activeMemberId, pushToast]
+  );
+
   // Family Members
   const addMember = useCallback(
     (member: Omit<FamilyMember, 'id'>) => {
@@ -484,36 +616,64 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const deleteMember = useCallback(
-    (id: string) => {
+    (id: string, options?: DeleteMemberOptions) => {
       if (state.members.length <= 1) {
         pushToast({
           title: 'Tidak dapat menghapus',
-          description: 'Minimal harus ada satu anggota keluarga aktif.',
+          description: 'Minimal harus ada satu anggota aktif.',
           variant: 'error',
         });
         return false;
       }
-      const ownsAccount = state.accounts.some((a) => a.ownerMemberId === id);
-      if (ownsAccount) {
-        pushToast({
-          title: 'Anggota masih memiliki dompet',
-          description: 'Pindahkan kepemilikan dompet terkait terlebih dahulu sebelum menghapus anggota.',
-          variant: 'error',
-        });
-        return false;
-      }
+
+      const ownedAccounts = state.accounts.filter((a) => a.ownerMemberId === id);
+      const ownedIds = new Set(ownedAccounts.map((a) => a.id));
+
       setState((prev) => {
-        const remaining = prev.members.filter((m) => m.id !== id);
+        const remainingMembers = prev.members.filter((m) => m.id !== id);
+        const fallbackMember =
+          (options?.reassignToMemberId && remainingMembers.find((m) => m.id === options.reassignToMemberId)) ||
+          remainingMembers.find((m) => !m.isSharedPool) ||
+          remainingMembers[0];
+
+        let nextAccounts = prev.accounts;
+        let nextTransactions = prev.transactions;
+
+        if (ownedAccounts.length > 0) {
+          if (options?.deleteOwnedAccounts) {
+            nextAccounts = prev.accounts.filter((a) => !ownedIds.has(a.id));
+            nextTransactions = prev.transactions.filter(
+              (t) => !ownedIds.has(t.accountId) && (!t.toAccountId || !ownedIds.has(t.toAccountId))
+            );
+          } else if (fallbackMember) {
+            nextAccounts = prev.accounts.map((a) =>
+              a.ownerMemberId === id ? { ...a, ownerMemberId: fallbackMember.id } : a
+            );
+            nextTransactions = prev.transactions.map((t) =>
+              t.memberId === id ? { ...t, memberId: fallbackMember.id } : t
+            );
+          }
+        } else if (fallbackMember) {
+          nextTransactions = prev.transactions.map((t) =>
+            t.memberId === id ? { ...t, memberId: fallbackMember.id } : t
+          );
+        }
+
         return {
           ...prev,
-          members: remaining,
+          members: remainingMembers,
+          accounts: nextAccounts,
+          transactions: nextTransactions,
           settings: {
             ...prev.settings,
             activeMemberId:
-              prev.settings.activeMemberId === id ? remaining[0].id : prev.settings.activeMemberId,
+              prev.settings.activeMemberId === id && fallbackMember
+                ? fallbackMember.id
+                : prev.settings.activeMemberId,
           },
         };
       });
+
       pushToast({ title: 'Anggota keluarga dihapus', variant: 'warning' });
       return true;
     },
@@ -549,12 +709,23 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const updateTransaction = useCallback(
     (id: string, tx: Omit<Transaction, 'id' | 'createdAt'>) => {
-      setState((prev) => ({
-        ...prev,
-        transactions: prev.transactions
-          .map((item) => (item.id === id ? { ...item, ...tx } : item))
-          .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)),
-      }));
+      setState((prev) => {
+        const acc = prev.accounts.find((a) => a.id === tx.accountId);
+        return {
+          ...prev,
+          transactions: prev.transactions
+            .map((item) =>
+              item.id === id
+                ? {
+                    ...item,
+                    ...tx,
+                    memberId: tx.memberId || acc?.ownerMemberId || item.memberId,
+                  }
+                : item
+            )
+            .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)),
+        };
+      });
       pushToast({ title: 'Transaksi diperbarui', description: tx.description, variant: 'info' });
     },
     [pushToast]
@@ -597,7 +768,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         accounts: [...prev.accounts, { ...acc, id: makeId('acc') }],
       }));
-      pushToast({ title: 'Dompet ditambahkan', description: acc.name, variant: 'success' });
+      pushToast({ title: 'Rekening / dompet ditambahkan', description: acc.name, variant: 'success' });
     },
     [pushToast]
   );
@@ -608,26 +779,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         accounts: prev.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)),
       }));
-      pushToast({ title: 'Dompet diperbarui', variant: 'info' });
+      pushToast({ title: 'Rekening / dompet diperbarui', variant: 'info' });
     },
     [pushToast]
   );
 
   const deleteAccount = useCallback(
-    (id: string) => {
-      if (state.accounts.length <= 1) {
-        pushToast({
-          title: 'Tidak dapat menghapus',
-          description: 'Minimal harus ada satu dompet aktif.',
-          variant: 'error',
-        });
-        return false;
-      }
+    (id: string, options?: DeleteAccountOptions) => {
       const used = state.transactions.some((t) => t.accountId === id || t.toAccountId === id);
-      if (used) {
+      if (used && !options?.forceDeleteTransactions) {
         pushToast({
-          title: 'Dompet masih memiliki transaksi',
-          description: 'Hapus atau pindahkan transaksi terkait sebelum menghapus dompet.',
+          title: 'Rekening masih memiliki transaksi',
+          description: 'Pilih hapus beserta transaksinya atau pindahkan transaksi terlebih dahulu.',
           variant: 'error',
         });
         return false;
@@ -635,11 +798,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       setState((prev) => ({
         ...prev,
         accounts: prev.accounts.filter((a) => a.id !== id),
+        transactions: options?.forceDeleteTransactions
+          ? prev.transactions.filter((t) => t.accountId !== id && t.toAccountId !== id)
+          : prev.transactions,
       }));
-      pushToast({ title: 'Dompet dihapus', variant: 'warning' });
+      pushToast({ title: 'Rekening / dompet dihapus', variant: 'warning' });
       return true;
     },
-    [state.accounts.length, state.transactions, pushToast]
+    [state.transactions, pushToast]
   );
 
   // Budgets
@@ -865,15 +1031,49 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [pushToast]
   );
 
-  const resetToDemo = useCallback(() => {
-    setState(createSeedState());
-    pushToast({ title: 'Data demo keluarga dipulihkan', variant: 'info' });
-  }, [pushToast]);
-
   const clearAllData = useCallback(() => {
-    setState(createEmptyState());
+    const base = createEmptyState();
+    const palette = ['#3F6F7D', '#0D9488', '#059669', '#D97706', '#E11D48', '#0284C7'];
+
+    if (cloudSession.user) {
+      const connected = cloudSession.family?.connectedAccounts ?? [];
+      const builtMembers: FamilyMember[] = connected.length > 0
+        ? connected.map((c, idx) => ({
+            id: c.memberId,
+            name: c.name,
+            roleLabel: c.role === 'owner' ? 'Pemilik' : 'Anggota',
+            email: c.email,
+            avatarUrl: c.avatarUrl ?? undefined,
+            color: palette[idx % palette.length],
+          }))
+        : [
+            {
+              id: cloudSession.user.memberId,
+              name: cloudSession.user.name,
+              roleLabel: cloudSession.user.role === 'owner' ? 'Pemilik' : 'Anggota',
+              email: cloudSession.user.email,
+              avatarUrl: cloudSession.user.avatarUrl ?? undefined,
+              color: palette[0],
+            },
+          ];
+
+      builtMembers.push({
+        id: 'mem-shared',
+        name: 'Kas Bersama',
+        roleLabel: 'Dana Keluarga',
+        color: '#059669',
+        isSharedPool: true,
+      });
+
+      base.members = builtMembers;
+      base.settings.activeMemberId = cloudSession.user.memberId;
+      base.settings.userName = cloudSession.user.name;
+      base.settings.familyName = cloudSession.family?.name || `Keluarga ${cloudSession.user.name}`;
+    }
+
+    setState(base);
     pushToast({ title: 'Semua data telah dikosongkan', variant: 'warning' });
-  }, [pushToast]);
+  }, [cloudSession.user, cloudSession.family, pushToast]);
 
   return (
     <FinanceContext.Provider
@@ -882,6 +1082,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         cloudSession,
         syncFromCloud,
         logoutCloudSession,
+        updateUserAvatar,
         toasts,
         dismissToast,
         pushToast,
@@ -908,7 +1109,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         updateSettings,
         togglePrivacyMode,
         importState,
-        resetToDemo,
         clearAllData,
       }}
     >

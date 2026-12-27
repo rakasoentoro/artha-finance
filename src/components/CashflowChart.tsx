@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { CurrencyCode } from '../types/finance';
 import type { MonthlySeriesPoint } from '../utils/format';
 import { formatCompactCurrency, formatCurrency } from '../utils/format';
@@ -9,91 +9,111 @@ interface CashflowChartProps {
   privacyMode: boolean;
 }
 
+type SeriesMode = 'expense' | 'income' | 'net';
+
+function buildSmoothPath(pts: Array<{ x: number; y: number }>): string {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
+  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
 export function CashflowChart({ data, currency, privacyMode }: CashflowChartProps) {
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [mode, setMode] = useState<SeriesMode>('expense');
+  const [activeIdx, setActiveIdx] = useState<number>(Math.max(0, data.length - 1));
+  const gradId = useId();
 
-  const maxVal = Math.max(
-    1,
-    ...data.map((d) => Math.max(d.income, d.expense))
+  const values = data.map((d) =>
+    mode === 'income' ? d.income : mode === 'expense' ? d.expense : Math.max(0, d.net)
   );
-  // Round ceiling cleanly
-  const niceMax = Math.ceil(maxVal / 1_000_000) * 1_000_000 || maxVal * 1.1;
+  const maxVal = Math.max(100000, ...values);
+  const niceMax = Math.ceil((maxVal * 1.15) / 500_000) * 500_000 || maxVal * 1.15;
 
-  const width = 640;
-  const height = 248;
-  const padTop = 20;
-  const padRight = 16;
+  const width = 620;
+  const height = 228;
+  const padTop = 38;
+  const padRight = 24;
   const padBottom = 34;
   const padLeft = 64;
   const chartW = width - padLeft - padRight;
   const chartH = height - padTop - padBottom;
 
-  const gridTicks = [0, 0.25, 0.5, 0.75, 1];
-  const groupW = chartW / Math.max(1, data.length);
-  const barW = Math.min(22, groupW * 0.27);
-  const barGap = 5;
-
+  const stepX = data.length > 1 ? chartW / (data.length - 1) : chartW;
   const yPos = (val: number) => padTop + chartH - (Math.max(0, val) / niceMax) * chartH;
 
-  // Build smooth net-cashflow trend line across month centers
-  const netPoints = data.map((d, i) => {
-    const cx = padLeft + groupW * i + groupW / 2;
-    const cy = yPos(Math.max(0, d.net));
-    return { cx, cy, ...d };
+  const pts = data.map((d, i) => {
+    const val = mode === 'income' ? d.income : mode === 'expense' ? d.expense : Math.max(0, d.net);
+    return {
+      x: padLeft + (data.length > 1 ? i * stepX : chartW / 2),
+      y: yPos(val),
+      val,
+      ...d,
+    };
   });
 
-  const linePath = netPoints
-    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.cx.toFixed(1)} ${p.cy.toFixed(1)}`)
-    .join(' ');
+  const linePath = buildSmoothPath(pts);
+  const areaPath =
+    pts.length > 0
+      ? `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${(padTop + chartH).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(padTop + chartH).toFixed(1)} Z`
+      : '';
 
-  const activePoint = hoveredIdx !== null ? data[hoveredIdx] : data[data.length - 1];
+  const safeIdx = Math.min(Math.max(0, activeIdx), Math.max(0, pts.length - 1));
+  const focused = pts[safeIdx];
+  const strokeColor =
+    mode === 'income' ? 'var(--accent-emerald)' : mode === 'net' ? 'var(--accent-gold)' : 'var(--hero-teal)';
+
+  const gridTicks = [0, 0.33, 0.66, 1];
 
   return (
     <div className="chart-container">
-      {/* Live readout header for crisp scanability and keyboard access */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-          marginBottom: '14px',
-          padding: '10px 14px',
-          borderRadius: 'var(--radius-sm)',
-          background: 'var(--bg-subtle)',
-          fontSize: '0.8125rem',
-        }}
-      >
-        <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-          {activePoint ? `Periode ${activePoint.label}` : 'Ringkasan'}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 }}>
+        <div className="segmented" role="group" aria-label="Pilih grafik arus kas">
+          <button
+            type="button"
+            className="segmented-btn"
+            style={{ minHeight: 28, padding: '4px 10px', fontSize: '0.75rem' }}
+            aria-pressed={mode === 'expense'}
+            onClick={() => setMode('expense')}
+          >
+            Pengeluaran
+          </button>
+          <button
+            type="button"
+            className="segmented-btn"
+            style={{ minHeight: 28, padding: '4px 10px', fontSize: '0.75rem' }}
+            aria-pressed={mode === 'income'}
+            onClick={() => setMode('income')}
+          >
+            Pemasukan
+          </button>
+          <button
+            type="button"
+            className="segmented-btn"
+            style={{ minHeight: 28, padding: '4px 10px', fontSize: '0.75rem' }}
+            aria-pressed={mode === 'net'}
+            onClick={() => setMode('net')}
+          >
+            Surplus
+          </button>
         </div>
-        {activePoint && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px' }}>
-            <span>
-              <span style={{ color: 'var(--text-muted)' }}>Masuk: </span>
-              <strong className="mono-num" style={{ color: 'var(--accent-emerald)' }}>
-                {formatCurrency(activePoint.income, currency, privacyMode)}
-              </strong>
-            </span>
-            <span>
-              <span style={{ color: 'var(--text-muted)' }}>Keluar: </span>
-              <strong className="mono-num" style={{ color: 'var(--text-primary)' }}>
-                {formatCurrency(activePoint.expense, currency, privacyMode)}
-              </strong>
-            </span>
-            <span>
-              <span style={{ color: 'var(--text-muted)' }}>Surplus: </span>
-              <strong
-                className="mono-num"
-                style={{
-                  color: activePoint.net >= 0 ? 'var(--accent-blue)' : 'var(--accent-rose)',
-                }}
-              >
-                {activePoint.net >= 0 ? '+' : ''}
-                {formatCurrency(activePoint.net, currency, privacyMode)}
-              </strong>
-            </span>
+
+        {focused && (
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            <span>{focused.label}: </span>
+            <strong className="mono-num" style={{ color: 'var(--text-primary)' }}>
+              {formatCurrency(focused.val, currency, privacyMode)}
+            </strong>
           </div>
         )}
       </div>
@@ -102,13 +122,19 @@ export function CashflowChart({ data, currency, privacyMode }: CashflowChartProp
         viewBox={`0 0 ${width} ${height}`}
         width="100%"
         role="img"
-        aria-label="Grafik arus kas 6 bulan terakhir menampilkan pemasukan, pengeluaran, dan surplus bersih bulanan"
+        aria-label="Grafik kurva arus kas 6 bulan terakhir"
         style={{ display: 'block', overflow: 'visible' }}
       >
-        {/* Horizontal gridlines */}
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.34" />
+            <stop offset="100%" stopColor={strokeColor} stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+
         {gridTicks.map((ratio) => {
-          const val = niceMax * ratio;
-          const y = yPos(val);
+          const v = niceMax * ratio;
+          const y = yPos(v);
           return (
             <g key={ratio}>
               <line
@@ -118,7 +144,7 @@ export function CashflowChart({ data, currency, privacyMode }: CashflowChartProp
                 y2={y}
                 stroke="var(--border-subtle)"
                 strokeWidth="1"
-                strokeDasharray={ratio === 0 ? undefined : '3 4'}
+                strokeDasharray={ratio === 0 ? undefined : '4 5'}
               />
               <text
                 x={padLeft - 10}
@@ -128,120 +154,94 @@ export function CashflowChart({ data, currency, privacyMode }: CashflowChartProp
                 fontSize="11"
                 fontFamily="var(--font-mono)"
               >
-                {formatCompactCurrency(val, currency, privacyMode)}
+                {formatCompactCurrency(v, currency, privacyMode)}
               </text>
             </g>
           );
         })}
 
-        {/* Bar groups */}
-        {data.map((d, i) => {
-          const cx = padLeft + groupW * i + groupW / 2;
-          const incH = (d.income / niceMax) * chartH;
-          const expH = (d.expense / niceMax) * chartH;
-          const isHovered = hoveredIdx === i;
-
-          return (
-            <g
-              key={d.monthKey}
-              tabIndex={0}
-              role="button"
-              aria-label={`${d.label}: Pemasukan ${formatCurrency(d.income, currency, privacyMode)}, Pengeluaran ${formatCurrency(d.expense, currency, privacyMode)}`}
-              onMouseEnter={() => setHoveredIdx(i)}
-              onMouseLeave={() => setHoveredIdx(null)}
-              onFocus={() => setHoveredIdx(i)}
-              onBlur={() => setHoveredIdx(null)}
-              style={{ cursor: 'pointer', outline: 'none' }}
-            >
-              {/* Subtle column highlight */}
-              <rect
-                x={padLeft + groupW * i + 4}
-                y={padTop}
-                width={groupW - 8}
-                height={chartH}
-                rx="8"
-                fill={isHovered ? 'var(--bg-subtle)' : 'transparent'}
-              />
-
-              {/* Income bar */}
-              <rect
-                x={cx - barW - barGap / 2}
-                y={yPos(d.income)}
-                width={barW}
-                height={Math.max(2, incH)}
-                rx="4"
-                fill="var(--accent-emerald)"
-                opacity={hoveredIdx === null || isHovered ? 0.92 : 0.45}
-              />
-
-              {/* Expense bar */}
-              <rect
-                x={cx + barGap / 2}
-                y={yPos(d.expense)}
-                width={barW}
-                height={Math.max(2, expH)}
-                rx="4"
-                fill="var(--border-strong)"
-                opacity={hoveredIdx === null || isHovered ? 0.95 : 0.45}
-              />
-
-              {/* Month label */}
-              <text
-                x={cx}
-                y={height - 10}
-                textAnchor="middle"
-                fill={isHovered ? 'var(--text-primary)' : 'var(--text-muted)'}
-                fontSize="12"
-                fontWeight={isHovered ? 700 : 500}
-              >
-                {d.label}
-              </text>
-            </g>
-          );
-        })}
-
-        {/* Net Surplus Trend Line */}
-        {netPoints.length > 1 && (
-          <>
-            <path
-              d={linePath}
-              fill="none"
-              stroke="var(--accent-blue)"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              pointerEvents="none"
-            />
-            {netPoints.map((p, i) => (
-              <circle
-                key={p.monthKey}
-                cx={p.cx}
-                cy={p.cy}
-                r={hoveredIdx === i ? 5 : 3.5}
-                fill="var(--bg-surface)"
-                stroke="var(--accent-blue)"
-                strokeWidth="2.2"
-                pointerEvents="none"
-              />
-            ))}
-          </>
+        {areaPath && <path d={areaPath} fill={`url(#${gradId})`} />}
+        {linePath && (
+          <path
+            d={linePath}
+            fill="none"
+            stroke={strokeColor}
+            strokeWidth="2.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         )}
-      </svg>
 
-      <div className="chart-legend" style={{ marginTop: 10 }}>
-        <span className="legend-item">
-          <span className="legend-dot" style={{ background: 'var(--accent-emerald)' }} />
-          Pemasukan
-        </span>
-        <span className="legend-item">
-          <span className="legend-dot" style={{ background: 'var(--border-strong)' }} />
-          Pengeluaran
-        </span>
-        <span className="legend-item">
-          <span className="legend-dot" style={{ background: 'var(--accent-blue)', borderRadius: 99 }} />
-          Surplus Bersih
-        </span>
-      </div>
+        {/* Active crosshair + floating glass tooltip badge (Pin 3) */}
+        {focused && (
+          <g>
+            <line
+              x1={focused.x}
+              x2={focused.x}
+              y1={focused.y}
+              y2={padTop + chartH}
+              stroke="var(--border-strong)"
+              strokeWidth="1.2"
+              strokeDasharray="4 4"
+            />
+            <circle cx={focused.x} cy={focused.y} r="7" fill="var(--bg-surface)" stroke={strokeColor} strokeWidth="2.6" />
+            <g transform={`translate(${Math.min(Math.max(focused.x - 54, padLeft - 8), width - 116)}, ${Math.max(2, focused.y - 38)})`}>
+              <rect
+                x="0"
+                y="0"
+                width="108"
+                height="28"
+                rx="10"
+                fill="var(--action-primary)"
+                opacity="0.94"
+              />
+              <text
+                x="54"
+                y="18"
+                textAnchor="middle"
+                fill="var(--action-primary-text)"
+                fontSize="11"
+                fontWeight="700"
+                fontFamily="var(--font-mono)"
+              >
+                {formatCompactCurrency(focused.val, currency, privacyMode)}
+              </text>
+            </g>
+          </g>
+        )}
+
+        {/* Interactive hit areas & X-axis labels */}
+        {pts.map((p, i) => (
+          <g
+            key={p.monthKey}
+            tabIndex={0}
+            role="button"
+            aria-label={`${p.label}: ${formatCurrency(p.val, currency, privacyMode)}`}
+            onMouseEnter={() => setActiveIdx(i)}
+            onClick={() => setActiveIdx(i)}
+            onFocus={() => setActiveIdx(i)}
+            style={{ cursor: 'pointer', outline: 'none' }}
+          >
+            <rect
+              x={p.x - stepX / 2}
+              y={padTop}
+              width={stepX}
+              height={chartH + 24}
+              fill="transparent"
+            />
+            <text
+              x={p.x}
+              y={height - 10}
+              textAnchor="middle"
+              fill={safeIdx === i ? 'var(--text-primary)' : 'var(--text-muted)'}
+              fontSize="11.5"
+              fontWeight={safeIdx === i ? '700' : '500'}
+            >
+              {p.label}
+            </text>
+          </g>
+        ))}
+      </svg>
     </div>
   );
 }

@@ -12,6 +12,8 @@ export interface D1DatabaseLike {
 
 export interface AuthEnv {
   DB?: D1DatabaseLike;
+  GOOGLE_CLIENT_ID?: string;
+  GEMINI_API_KEY?: string;
 }
 
 export interface PagesContext {
@@ -44,6 +46,10 @@ export interface UserRow {
   name: string;
   password_hash: string;
   password_salt: string;
+  pin_hash: string | null;
+  pin_salt: string | null;
+  avatar_url: string | null;
+  google_sub: string | null;
   family_id: string;
   member_id: string;
   role: 'owner' | 'member';
@@ -575,6 +581,28 @@ export async function getOrCreateFamily(db: D1DatabaseLike, familyId: string, fa
   return createUniqueFamily(db, fallbackName, familyId);
 }
 
+export function validateStrongPassword(password: unknown): { valid: boolean; error?: string } {
+  if (typeof password !== 'string' || password.length < 8) {
+    return { valid: false, error: 'Kata sandi minimal 8 karakter.' };
+  }
+  if (password.length > 128) {
+    return { valid: false, error: 'Kata sandi maksimal 128 karakter.' };
+  }
+  if (!/[A-Z]/.test(password)) {
+    return { valid: false, error: 'Kata sandi wajib mengandung minimal 1 huruf besar (A–Z).' };
+  }
+  if (!/[a-z]/.test(password)) {
+    return { valid: false, error: 'Kata sandi wajib mengandung minimal 1 huruf kecil (a–z).' };
+  }
+  if (!/[0-9]/.test(password)) {
+    return { valid: false, error: 'Kata sandi wajib mengandung minimal 1 angka (0–9).' };
+  }
+  if (!/[^A-Za-z0-9]/.test(password)) {
+    return { valid: false, error: 'Kata sandi wajib mengandung minimal 1 karakter khusus (mis. !@#$%^&*).' };
+  }
+  return { valid: true };
+}
+
 export async function getFamilyConnectedAccounts(
   db: D1DatabaseLike,
   familyId: string
@@ -585,16 +613,17 @@ export async function getFamilyConnectedAccounts(
     name: string;
     memberId: string;
     role: 'owner' | 'member';
+    avatarUrl: string | null;
     createdAt: string;
   }>
 > {
   await ensureAuthTables(db);
   const res = await db
     .prepare(
-      'SELECT id, email, name, member_id, role, created_at FROM users WHERE family_id = ? ORDER BY created_at ASC'
+      'SELECT id, email, name, member_id, role, avatar_url, created_at FROM users WHERE family_id = ? ORDER BY created_at ASC'
     )
     .bind(familyId)
-    .all<Pick<UserRow, 'id' | 'email' | 'name' | 'member_id' | 'role' | 'created_at'>>();
+    .all<Pick<UserRow, 'id' | 'email' | 'name' | 'member_id' | 'role' | 'avatar_url' | 'created_at'>>();
 
   return (res.results ?? []).map((u) => ({
     id: u.id,
@@ -602,6 +631,7 @@ export async function getFamilyConnectedAccounts(
     name: u.name,
     memberId: u.member_id,
     role: u.role === 'member' ? 'member' : 'owner',
+    avatarUrl: u.avatar_url ?? null,
     createdAt: u.created_at,
   }));
 }
