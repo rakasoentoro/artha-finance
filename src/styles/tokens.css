@@ -1,0 +1,215 @@
+/* ==========================================================================
+   Artha Design System Tokens — Swiss Minimalist Personal Finance
+   Follows modern-web-guidance: color-scheme: light dark + light-dark()
+   with @media (prefers-color-scheme: dark) fallbacks.
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  /* Typography */
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Raw Light Palette */
+  --l-bg-canvas: #F6F7F9;
+  --l-bg-surface: #FFFFFF;
+  --l-bg-subtle: #F0F2F5;
+  --l-bg-hover: #F8FAFC;
+  --l-bg-active: #EAECEF;
+  --l-text-primary: #0B1120;
+  --l-text-secondary: #475569;
+  --l-text-muted: #64748B;
+  --l-border-subtle: #E5E7EB;
+  --l-border-strong: #CBD5E1;
+  --l-action-primary: #0F172A;
+  --l-action-primary-hover: #1E293B;
+  --l-action-primary-text: #FFFFFF;
+  --l-emerald: #059669;
+  --l-emerald-soft: #ECFDF5;
+  --l-rose: #DC2626;
+  --l-rose-soft: #FEF2F2;
+  --l-amber: #B45309;
+  --l-amber-soft: #FFFBEB;
+  --l-blue: #1D4ED8;
+  --l-blue-soft: #EFF6FF;
+  --l-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --l-shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --l-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --l-shadow-lg: 0 20px 44px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06);
+  --l-backdrop: rgba(11, 17, 32, 0.48);
+  --l-scroll-track: #F0F2F5;
+  --l-scroll-thumb: #CBD5E1;
+
+  /* Raw Dark Palette (Crisp Obsidian Slate — Zero Purple) */
+  --d-bg-canvas: #0B0F17;
+  --d-bg-surface: #121824;
+  --d-bg-subtle: #192233;
+  --d-bg-hover: #1D273B;
+  --d-bg-active: #243047;
+  --d-text-primary: #F8FAFC;
+  --d-text-secondary: #94A3B8;
+  --d-text-muted: #7F8FA6;
+  --d-border-subtle: #1F2937;
+  --d-border-strong: #334155;
+  --d-action-primary: #F8FAFC;
+  --d-action-primary-hover: #E2E8F0;
+  --d-action-primary-text: #0B0F17;
+  --d-emerald: #10B981;
+  --d-emerald-soft: rgba(16, 185, 129, 0.14);
+  --d-rose: #F87171;
+  --d-rose-soft: rgba(248, 113, 113, 0.14);
+  --d-amber: #F59E0B;
+  --d-amber-soft: rgba(245, 158, 11, 0.14);
+  --d-blue: #60A5FA;
+  --d-blue-soft: rgba(96, 165, 250, 0.14);
+  --d-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --d-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.32);
+  --d-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+  --d-shadow-lg: 0 24px 52px rgba(0, 0, 0, 0.6);
+  --d-backdrop: rgba(2, 6, 14, 0.72);
+  --d-scroll-track: #121824;
+  --d-scroll-thumb: #334155;
+
+  /* Semantic Fallback Defaults (Light) */
+  --bg-canvas: var(--l-bg-canvas);
+  --bg-surface: var(--l-bg-surface);
+  --bg-subtle: var(--l-bg-subtle);
+  --bg-hover: var(--l-bg-hover);
+  --bg-active: var(--l-bg-active);
+  --text-primary: var(--l-text-primary);
+  --text-secondary: var(--l-text-secondary);
+  --text-muted: var(--l-text-muted);
+  --border-subtle: var(--l-border-subtle);
+  --border-strong: var(--l-border-strong);
+  --action-primary: var(--l-action-primary);
+  --action-primary-hover: var(--l-action-primary-hover);
+  --action-primary-text: var(--l-action-primary-text);
+  --accent-emerald: var(--l-emerald);
+  --accent-emerald-soft: var(--l-emerald-soft);
+  --accent-rose: var(--l-rose);
+  --accent-rose-soft: var(--l-rose-soft);
+  --accent-amber: var(--l-amber);
+  --accent-amber-soft: var(--l-amber-soft);
+  --accent-blue: var(--l-blue);
+  --accent-blue-soft: var(--l-blue-soft);
+  --shadow-xs: var(--l-shadow-xs);
+  --shadow-sm: var(--l-shadow-sm);
+  --shadow-md: var(--l-shadow-md);
+  --shadow-lg: var(--l-shadow-lg);
+  --backdrop-color: var(--l-backdrop);
+  --scroll-track: var(--l-scroll-track);
+  --scroll-thumb: var(--l-scroll-thumb);
+
+  /* Spacing Rhythm (4/8px scale) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+  --dur-slow: 340ms;
+
+  /* Layout */
+  --sidebar-width: 248px;
+  --topbar-height: 64px;
+}
+
+/* Reflect meta[name="color-scheme"] override back into CSS color-scheme */
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+  --shadow-xs: var(--d-shadow-xs);
+  --shadow-sm: var(--d-shadow-sm);
+  --shadow-md: var(--d-shadow-md);
+  --shadow-lg: var(--d-shadow-lg);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+  --shadow-xs: var(--l-shadow-xs);
+  --shadow-sm: var(--l-shadow-sm);
+  --shadow-md: var(--l-shadow-md);
+  --shadow-lg: var(--l-shadow-lg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --bg-canvas: var(--d-bg-canvas);
+    --bg-surface: var(--d-bg-surface);
+    --bg-subtle: var(--d-bg-subtle);
+    --bg-hover: var(--d-bg-hover);
+    --bg-active: var(--d-bg-active);
+    --text-primary: var(--d-text-primary);
+    --text-secondary: var(--d-text-secondary);
+    --text-muted: var(--d-text-muted);
+    --border-subtle: var(--d-border-subtle);
+    --border-strong: var(--d-border-strong);
+    --action-primary: var(--d-action-primary);
+    --action-primary-hover: var(--d-action-primary-hover);
+    --action-primary-text: var(--d-action-primary-text);
+    --accent-emerald: var(--d-emerald);
+    --accent-emerald-soft: var(--d-emerald-soft);
+    --accent-rose: var(--d-rose);
+    --accent-rose-soft: var(--d-rose-soft);
+    --accent-amber: var(--d-amber);
+    --accent-amber-soft: var(--d-amber-soft);
+    --accent-blue: var(--d-blue);
+    --accent-blue-soft: var(--d-blue-soft);
+    --shadow-xs: var(--d-shadow-xs);
+    --shadow-sm: var(--d-shadow-sm);
+    --shadow-md: var(--d-shadow-md);
+    --shadow-lg: var(--d-shadow-lg);
+    --backdrop-color: var(--d-backdrop);
+    --scroll-track: var(--d-scroll-track);
+    --scroll-thumb: var(--d-scroll-thumb);
+  }
+}
+
+/* Modern light-dark() automatic scheme resolution */
+@supports (color: light-dark(white, black)) {
+  :root {
+    --bg-canvas: light-dark(var(--l-bg-canvas), var(--d-bg-canvas));
+    --bg-surface: light-dark(var(--l-bg-surface), var(--d-bg-surface));
+    --bg-subtle: light-dark(var(--l-bg-subtle), var(--d-bg-subtle));
+    --bg-hover: light-dark(var(--l-bg-hover), var(--d-bg-hover));
+    --bg-active: light-dark(var(--l-bg-active), var(--d-bg-active));
+    --text-primary: light-dark(var(--l-text-primary), var(--d-text-primary));
+    --text-secondary: light-dark(var(--l-text-secondary), var(--d-text-secondary));
+    --text-muted: light-dark(var(--l-text-muted), var(--d-text-muted));
+    --border-subtle: light-dark(var(--l-border-subtle), var(--d-border-subtle));
+    --border-strong: light-dark(var(--l-border-strong), var(--d-border-strong));
+    --action-primary: light-dark(var(--l-action-primary), var(--d-action-primary));
+    --action-primary-hover: light-dark(var(--l-action-primary-hover), var(--d-action-primary-hover));
+    --action-primary-text: light-dark(var(--l-action-primary-text), var(--d-action-primary-text));
+    --accent-emerald: light-dark(var(--l-emerald), var(--d-emerald));
+    --accent-emerald-soft: light-dark(var(--l-emerald-soft), var(--d-emerald-soft));
+    --accent-rose: light-dark(var(--l-rose), var(--d-rose));
+    --accent-rose-soft: light-dark(var(--l-rose-soft), var(--d-rose-soft));
+    --accent-amber: light-dark(var(--l-amber), var(--d-amber));
+    --accent-amber-soft: light-dark(var(--l-amber-soft), var(--d-amber-soft));
+    --accent-blue: light-dark(var(--l-blue), var(--d-blue));
+    --accent-blue-soft: light-dark(var(--l-blue-soft), var(--d-blue-soft));
+    --backdrop-color: light-dark(var(--l-backdrop), var(--d-backdrop));
+    --scroll-track: light-dark(var(--l-scroll-track), var(--d-scroll-track));
+    --scroll-thumb: light-dark(var(--l-scroll-thumb), var(--d-scroll-thumb));
+  }
+}
+
+html {
+  accent-color: var(--accent-emerald);
+  scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+}

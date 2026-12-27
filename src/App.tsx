@@ -1,0 +1,406 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChartBar,
+  ChartPieSlice,
+  Eye,
+  EyeSlash,
+  GearSix,
+  List,
+  Plus,
+  Receipt,
+  Repeat,
+  SquaresFour,
+  Target,
+  Wallet,
+  X,
+} from '@phosphor-icons/react';
+import { FinanceProvider, useFinance } from './context/FinanceContext';
+import type { NavSection, Transaction, TransactionType } from './types/finance';
+import { daysUntil, formatCurrency, getAccountBalance } from './utils/format';
+import { OverviewPage } from './pages/OverviewPage';
+import { TransactionsPage } from './pages/TransactionsPage';
+import { AccountsPage } from './pages/AccountsPage';
+import { BudgetsPage } from './pages/BudgetsPage';
+import { GoalsPage } from './pages/GoalsPage';
+import { RecurringPage } from './pages/RecurringPage';
+import { AnalyticsPage } from './pages/AnalyticsPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { TransactionModal } from './components/TransactionModal';
+import { ToastContainer } from './components/ToastContainer';
+
+interface NavMeta {
+  id: NavSection;
+  label: string;
+  subtitle: string;
+  group: 'Utama' | 'Perencanaan' | 'Sistem';
+  icon: React.ComponentType<{ size?: number; weight?: 'regular' | 'duotone' | 'fill' }>;
+}
+
+const NAV_ITEMS: NavMeta[] = [
+  {
+    id: 'overview',
+    label: 'Ringkasan',
+    subtitle: 'Gambaran arus kas, aset, dan kondisi keuangan terkini.',
+    group: 'Utama',
+    icon: SquaresFour,
+  },
+  {
+    id: 'transactions',
+    label: 'Transaksi',
+    subtitle: 'Buku besar pemasukan, pengeluaran, dan transfer lintas dompet.',
+    group: 'Utama',
+    icon: Receipt,
+  },
+  {
+    id: 'accounts',
+    label: 'Dompet & Rekening',
+    subtitle: 'Kelola rekening bank, e-wallet, investasi, tunai, dan kartu kredit.',
+    group: 'Utama',
+    icon: Wallet,
+  },
+  {
+    id: 'budgets',
+    label: 'Anggaran',
+    subtitle: 'Kendalikan pengeluaran bulanan dengan batas aman harian.',
+    group: 'Utama',
+    icon: ChartPieSlice,
+  },
+  {
+    id: 'goals',
+    label: 'Target Tabungan',
+    subtitle: 'Rencanakan dana darurat dan tujuan finansial jangka panjang.',
+    group: 'Perencanaan',
+    icon: Target,
+  },
+  {
+    id: 'recurring',
+    label: 'Tagihan Rutin',
+    subtitle: 'Jadwal langganan, utilitas, sewa, dan pemasukan berkala.',
+    group: 'Perencanaan',
+    icon: Repeat,
+  },
+  {
+    id: 'analytics',
+    label: 'Analitik',
+    subtitle: 'Skor kesehatan finansial, pola belanja, dan tren multi-bulan.',
+    group: 'Perencanaan',
+    icon: ChartBar,
+  },
+  {
+    id: 'settings',
+    label: 'Pengaturan',
+    subtitle: 'Tema tampilan, mata uang, kategori kustom, dan backup data.',
+    group: 'Sistem',
+    icon: GearSix,
+  },
+];
+
+function getGreetingID(): string {
+  const hr = new Date().getHours();
+  if (hr < 11) return 'Selamat pagi';
+  if (hr < 15) return 'Selamat siang';
+  if (hr < 18) return 'Selamat sore';
+  return 'Selamat malam';
+}
+
+function ArthaWorkspace() {
+  const { state, togglePrivacyMode } = useFinance();
+  const [activeNav, setActiveNav] = useState<NavSection>('overview');
+  const [txCategoryPreset, setTxCategoryPreset] = useState<string>('all');
+  const [txModalOpen, setTxModalOpen] = useState(false);
+  const [txModalType, setTxModalType] = useState<TransactionType>('expense');
+  const [txModalAccount, setTxModalAccount] = useState<string | undefined>(undefined);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const drawerRef = useRef<HTMLDialogElement>(null);
+
+  // Live net worth for sidebar summary
+  const netWorth = useMemo(() => {
+    return state.accounts
+      .filter((a) => a.includeInNetWorth)
+      .reduce((sum, acc) => sum + getAccountBalance(acc, state.transactions), 0);
+  }, [state.accounts, state.transactions]);
+
+  // Count bills due within 7 days for nav badge
+  const dueSoonCount = useMemo(
+    () =>
+      state.recurring.filter((r) => r.active && r.type === 'expense' && daysUntil(r.nextDueDate) <= 7)
+        .length,
+    [state.recurring]
+  );
+
+  // Sync mobile drawer native <dialog>
+  useEffect(() => {
+    const dialog = drawerRef.current;
+    if (!dialog) return;
+    if (drawerOpen && !dialog.open) dialog.showModal();
+    else if (!drawerOpen && dialog.open) dialog.close();
+  }, [drawerOpen]);
+
+  useEffect(() => {
+    const dialog = drawerRef.current;
+    if (!dialog) return;
+    const onClose = () => setDrawerOpen(false);
+    const onBackdropClick = (e: MouseEvent) => {
+      if ('closedBy' in HTMLDialogElement.prototype) return;
+      if (e.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      const inside =
+        rect.top <= e.clientY &&
+        e.clientY <= rect.top + rect.height &&
+        rect.left <= e.clientX &&
+        e.clientX <= rect.left + rect.width;
+      if (!inside) dialog.close();
+    };
+    dialog.addEventListener('close', onClose);
+    dialog.addEventListener('click', onBackdropClick);
+    return () => {
+      dialog.removeEventListener('close', onClose);
+      dialog.removeEventListener('click', onBackdropClick);
+    };
+  }, []);
+
+  // Global keyboard shortcut: N -> New transaction
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (txModalOpen || drawerOpen) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setEditingTx(null);
+        setTxModalType('expense');
+        setTxModalAccount(undefined);
+        setTxModalOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [txModalOpen, drawerOpen]);
+
+  const handleNavigate = (section: NavSection, filterCategoryId?: string) => {
+    setTxCategoryPreset(filterCategoryId ?? 'all');
+    setActiveNav(section);
+    setDrawerOpen(false);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const openNewTx = (type: TransactionType = 'expense', accountId?: string) => {
+    setEditingTx(null);
+    setTxModalType(type);
+    setTxModalAccount(accountId);
+    setTxModalOpen(true);
+  };
+
+  const openEditTx = (tx: Transaction) => {
+    setEditingTx(tx);
+    setTxModalType(tx.type);
+    setTxModalAccount(tx.accountId);
+    setTxModalOpen(true);
+  };
+
+  const currentMeta = NAV_ITEMS.find((i) => i.id === activeNav) ?? NAV_ITEMS[0];
+  const groups: ('Utama' | 'Perencanaan' | 'Sistem')[] = ['Utama', 'Perencanaan', 'Sistem'];
+
+  const renderSidebarNav = () => (
+    <>
+      <div className="brand-lockup">
+        <div className="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M4.5 19.5L10.8 4.5H13.4L19.5 19.5H16.2L14.8 16H9.2L7.8 19.5H4.5ZM10.2 13.4H13.8L12 8.7L10.2 13.4Z"
+              fill="currentColor"
+            />
+          </svg>
+          <span className="brand-mark-dot" />
+        </div>
+        <div>
+          <div className="brand-name">Artha</div>
+          <div className="brand-tagline">Keuangan Pribadi</div>
+        </div>
+      </div>
+
+      <nav aria-label="Navigasi utama">
+        {groups.map((grp) => (
+          <div key={grp} style={{ marginBottom: 'var(--space-2)' }}>
+            <div className="nav-section-label">{grp}</div>
+            <ul className="nav-list">
+              {NAV_ITEMS.filter((i) => i.group === grp).map((item) => {
+                const Icon = item.icon;
+                const active = activeNav === item.id;
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className="nav-item"
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => handleNavigate(item.id)}
+                    >
+                      <Icon size={19} weight={active ? 'fill' : 'duotone'} aria-hidden="true" />
+                      <span>{item.label}</span>
+                      {item.id === 'recurring' && dueSoonCount > 0 && (
+                        <span className="nav-badge" aria-label={`${dueSoonCount} tagihan segera jatuh tempo`}>
+                          {dueSoonCount}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+
+      <div className="sidebar-footer">
+        <div className="sidebar-networth-pill">
+          <div className="sidebar-networth-label">Kekayaan Bersih</div>
+          <div className="sidebar-networth-value">
+            {formatCurrency(netWorth, state.settings.currency, state.settings.privacyMode)}
+          </div>
+        </div>
+        <div className="shortcut-hint">
+          <span>Catat cepat</span>
+          <kbd>N</kbd>
+        </div>
+      </div>
+    </>
+  );
+
+  const drawerDialogProps = { closedby: 'any' } as Record<string, string>;
+
+  return (
+    <div className="app-shell">
+      {/* Desktop Sidebar */}
+      <aside className="sidebar" aria-label="Menu samping">
+        {renderSidebarNav()}
+      </aside>
+
+      {/* Mobile Native Navigation Drawer */}
+      <dialog
+        ref={drawerRef}
+        className="mobile-drawer"
+        aria-label="Menu navigasi"
+        {...drawerDialogProps}
+      >
+        <div className="mobile-drawer-inner">
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon-sm"
+              onClick={() => setDrawerOpen(false)}
+              aria-label="Tutup menu navigasi"
+              autoFocus
+            >
+              <X size={18} weight="bold" aria-hidden="true" />
+            </button>
+          </div>
+          {renderSidebarNav()}
+        </div>
+      </dialog>
+
+      {/* Main Content Workspace */}
+      <div className="main-area">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Buka menu navigasi"
+              aria-expanded={drawerOpen}
+            >
+              <List size={20} weight="bold" aria-hidden="true" />
+            </button>
+            <div className="page-title-group">
+              <h1 className="page-title">
+                {activeNav === 'overview'
+                  ? `${getGreetingID()}, ${state.settings.userName}`
+                  : currentMeta.label}
+              </h1>
+              <p className="page-subtitle">{currentMeta.subtitle}</p>
+            </div>
+          </div>
+
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className="btn btn-secondary btn-icon"
+              onClick={togglePrivacyMode}
+              aria-pressed={state.settings.privacyMode}
+              aria-label={state.settings.privacyMode ? 'Tampilkan nominal saldo' : 'Sembunyikan nominal saldo'}
+              title={state.settings.privacyMode ? 'Tampilkan nominal' : 'Mode privasi (samarkan saldo)'}
+            >
+              {state.settings.privacyMode ? (
+                <EyeSlash size={18} weight="duotone" aria-hidden="true" />
+              ) : (
+                <Eye size={18} weight="duotone" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              id="global-add-tx-btn"
+              className="btn btn-primary"
+              onClick={() => openNewTx('expense')}
+            >
+              <Plus size={16} weight="bold" aria-hidden="true" />
+              <span className="hide-sm">Catat Transaksi</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="content-container">
+          {activeNav === 'overview' && (
+            <OverviewPage
+              onNavigate={handleNavigate}
+              onEditTransaction={openEditTx}
+              onNewTransaction={(t) => openNewTx(t)}
+            />
+          )}
+          {activeNav === 'transactions' && (
+            <TransactionsPage
+              key={txCategoryPreset}
+              initialCategoryFilter={txCategoryPreset}
+              onEditTransaction={openEditTx}
+              onNewTransaction={() => openNewTx('expense')}
+            />
+          )}
+          {activeNav === 'accounts' && (
+            <AccountsPage onQuickTransfer={(accId) => openNewTx('transfer', accId)} />
+          )}
+          {activeNav === 'budgets' && <BudgetsPage />}
+          {activeNav === 'goals' && <GoalsPage />}
+          {activeNav === 'recurring' && <RecurringPage />}
+          {activeNav === 'analytics' && <AnalyticsPage />}
+          {activeNav === 'settings' && <SettingsPage />}
+        </main>
+      </div>
+
+      {/* Global Transaction Modal */}
+      <TransactionModal
+        open={txModalOpen}
+        onClose={() => {
+          setTxModalOpen(false);
+          setEditingTx(null);
+        }}
+        editing={editingTx}
+        defaultType={txModalType}
+        defaultAccountId={txModalAccount}
+      />
+
+      {/* Accessible Toasts */}
+      <ToastContainer />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <FinanceProvider>
+      <ArthaWorkspace />
+    </FinanceProvider>
+  );
+}

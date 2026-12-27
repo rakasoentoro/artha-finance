@@ -1,0 +1,119 @@
+export type TransactionType = 'income' | 'expense' | 'transfer';
+
+export type AccountType = 'cash' | 'bank' | 'ewallet' | 'investment' | 'credit';
+
+export type RecurrenceFrequency = 'weekly' | 'monthly' | 'yearly';
+
+export type CurrencyCode = 'IDR' | 'USD' | 'SGD' | 'EUR';
+
+export type ColorSchemePreference = 'system' | 'light' | 'dark';
+
+export type PeriodFilter = 'this_month' | '3_months' | '6_months' | 'this_year' | 'all';
+
+export type NavSection =
+  | 'overview'
+  | 'transactions'
+  | 'accounts'
+  | 'budgets'
+  | 'goals'
+  | 'recurring'
+  | 'analytics'
+  | 'settings';
+
+export interface Category {
+  id: string;
+  name: string;
+  type: 'income' | 'expense';
+  icon: string;
+  color: string;
+}
+
+export interface Account {
+  id: string;
+  name: string;
+  institution: string;
+  type: AccountType;
+  /** Starting/opening balance before recorded transactions, or direct adjusted offset */
+  initialBalance: number;
+  /** Optional credit limit when type === 'credit' */
+  creditLimit?: number;
+  lastFour?: string;
+  color: string;
+  includeInNetWorth: boolean;
+}
+
+export interface Transaction {
+  id: string;
+  type: TransactionType;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  description: string;
+  merchant?: string;
+  categoryId: string;
+  accountId: string;
+  /** Destination account when type === 'transfer' */
+  toAccountId?: string;
+  notes?: string;
+  tags?: string[];
+  recurringId?: string;
+  goalId?: string;
+  createdAt: string;
+}
+
+export interface Budget {
+  id: string;
+  categoryId: string;
+  monthlyLimit: number;
+  alertThreshold: number; // e.g. 0.8 (80%)
+}
+
+export interface SavingsGoal {
+  id: string;
+  name: string;
+  targetAmount: number;
+  currentAmount: number;
+  deadline: string; // YYYY-MM-DD
+  icon: string;
+  color: string;
+  notes?: string;
+}
+
+export interface RecurringItem {
+  id: string;
+  title: string;
+  type: 'income' | 'expense';
+  amount: number;
+  categoryId: string;
+  accountId: string;
+  frequency: RecurrenceFrequency;
+  nextDueDate: string; // YYYY-MM-DD
+  active: boolean;
+  autoNote?: string;
+  lastPaidDate?: string;
+}
+
+export interface AppSettings {
+  currency: CurrencyCode;
+  colorScheme: ColorSchemePreference;
+  privacyMode: boolean;
+  userName: string;
+  monthlyIncomeTarget: number;
+}
+
+export interface FinanceState {
+  accounts: Account[];
+  categories: Category[];
+  transactions: Transaction[];
+  budgets: Budget[];
+  goals: SavingsGoal[];
+  recurring: RecurringItem[];
+  settings: AppSettings;
+}
+
+export interface ToastMessage {
+  id: string;
+  title: string;
+  description?: string;
+  variant: 'success' | 'info' | 'warning' | 'error';
+  undoAction?: () => void;
+}
