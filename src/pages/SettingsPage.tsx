@@ -1,12 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowCounterClockwise,
+  ArrowsClockwise,
   CloudCheck,
+  Copy,
   Desktop,
   DownloadSimple,
+  EnvelopeSimple,
   EyeSlash,
   Fingerprint,
   Key,
+  LinkBreak,
+  LinkSimple,
   Moon,
   PencilSimple,
   Plus,
@@ -58,6 +63,14 @@ export function SettingsPage() {
   const [confirmNewPin, setConfirmNewPin] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
   const [pinBusy, setPinBusy] = useState(false);
+
+  // Family email linking state
+  const [connectCode, setConnectCode] = useState('');
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [connectBusy, setConnectBusy] = useState(false);
+  const [regenBusy, setRegenBusy] = useState(false);
+  const [confirmConnectOpen, setConfirmConnectOpen] = useState(false);
+  const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
 
   // Member modal state
   const [memberModalOpen, setMemberModalOpen] = useState(false);
@@ -170,6 +183,125 @@ export function SettingsPage() {
       setPinError('Gagal menghubungi server.');
     } finally {
       setPinBusy(false);
+    }
+  };
+
+  const handleCopyInviteCode = async () => {
+    const code = cloudSession.family?.inviteCode;
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      pushToast({
+        title: 'Kode sambung disalin',
+        description: `Bagikan ${code} ke pasangan Anda agar pembukuan jadi satu.`,
+        variant: 'success',
+      });
+    } catch {
+      pushToast({
+        title: 'Gagal menyalin otomatis',
+        description: `Salin manual kode ini: ${code}`,
+        variant: 'info',
+      });
+    }
+  };
+
+  const handleRegenerateCode = async () => {
+    setRegenBusy(true);
+    try {
+      const res = await fetch('/api/family/regenerate-code', { method: 'POST' });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; inviteCode?: string };
+      if (!res.ok) {
+        pushToast({
+          title: 'Gagal memperbarui kode',
+          description: data.error ?? 'Coba lagi sebentar.',
+          variant: 'error',
+        });
+        return;
+      }
+      await syncFromCloud();
+      pushToast({
+        title: 'Kode sambung diperbarui',
+        description: `Kode baru: ${data.inviteCode ?? ''}`,
+        variant: 'success',
+      });
+    } catch {
+      pushToast({ title: 'Gagal menghubungi server', variant: 'error' });
+    } finally {
+      setRegenBusy(false);
+    }
+  };
+
+  const handleConnectSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setConnectError(null);
+    const cleaned = connectCode.trim().toUpperCase();
+    if (cleaned.length < 6) {
+      setConnectError('Masukkan kode sambung keluarga yang valid (contoh: ARTH-XXXXXX).');
+      return;
+    }
+    if (cloudSession.family?.inviteCode && cleaned === cloudSession.family.inviteCode.toUpperCase()) {
+      setConnectError('Kode ini milik pembukuan Anda sendiri.');
+      return;
+    }
+    setConfirmConnectOpen(true);
+  };
+
+  const executeConnectFamily = async () => {
+    setConfirmConnectOpen(false);
+    setConnectBusy(true);
+    setConnectError(null);
+    try {
+      const res = await fetch('/api/family/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inviteCode: connectCode.trim().toUpperCase() }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        family?: { name?: string };
+      };
+      if (!res.ok) {
+        setConnectError(data.error ?? 'Gagal menyambungkan akun.');
+        return;
+      }
+      setConnectCode('');
+      await syncFromCloud();
+      pushToast({
+        title: 'Akun berhasil tersambung!',
+        description: `Sekarang Anda berbagi satu pembukuan dengan ${data.family?.name ?? 'pasangan Anda'}.`,
+        variant: 'success',
+      });
+    } catch {
+      setConnectError('Gagal menghubungi server. Periksa koneksi internet Anda.');
+    } finally {
+      setConnectBusy(false);
+    }
+  };
+
+  const executeDisconnectFamily = async () => {
+    setConfirmDisconnectOpen(false);
+    setConnectBusy(true);
+    try {
+      const res = await fetch('/api/family/disconnect', { method: 'POST' });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        pushToast({
+          title: 'Gagal memisahkan pembukuan',
+          description: data.error ?? 'Coba lagi sebentar.',
+          variant: 'error',
+        });
+        return;
+      }
+      await syncFromCloud();
+      pushToast({
+        title: 'Pembukuan dipisahkan',
+        description: 'Akun Anda kini menggunakan buku keuangan terpisah.',
+        variant: 'info',
+      });
+    } catch {
+      pushToast({ title: 'Gagal menghubungi server', variant: 'error' });
+    } finally {
+      setConnectBusy(false);
     }
   };
 
@@ -290,6 +422,245 @@ export function SettingsPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', maxWidth: 880 }}>
+      {/* Connected Email Account & Shared Bookkeeping */}
+      {cloudSession.cloudSyncAvailable && cloudSession.user && cloudSession.family && (
+        <section className="card">
+          <div className="card-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div
+                className="kpi-icon-box"
+                style={{ width: 34, height: 34, background: 'var(--accent-primary-soft)', color: 'var(--accent-primary)' }}
+              >
+                <LinkSimple size={19} weight="duotone" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="card-title">Akun Email & Pembukuan Bersama</h2>
+                <p className="card-description">
+                  Sambungkan akun email Anda dan pasangan agar seluruh transaksi, dompet, dan laporan menjadi satu pembukuan.
+                </p>
+              </div>
+            </div>
+            <span className="badge badge-emerald">
+              <EnvelopeSimple size={12} weight="fill" aria-hidden="true" />
+              {cloudSession.user.role === 'owner' ? 'Pemilik Buku' : 'Tersambung'}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+            {/* Current Logged-in Account + Invite Code Box */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                gap: 'var(--space-3)',
+              }}
+            >
+              <div
+                style={{
+                  padding: '14px 16px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                <div style={{ fontSize: '0.73rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+                  Akun Anda Saat Ini
+                </div>
+                <div style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  {cloudSession.user.name}
+                </div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+                  {cloudSession.user.email}
+                </div>
+                <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                  Buku aktif: <strong style={{ color: 'var(--text-primary)' }}>{cloudSession.family.name}</strong>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: '14px 16px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '0.73rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+                    Kode Sambung Pasangan
+                  </div>
+                  <div
+                    className="mono-num"
+                    style={{
+                      fontSize: '1.25rem',
+                      fontWeight: 800,
+                      letterSpacing: '0.1em',
+                      color: 'var(--accent-primary)',
+                      marginTop: 2,
+                    }}
+                  >
+                    {cloudSession.family.inviteCode}
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                    Bagikan kode ini ke pasangan saat daftar atau di menu Pengaturan mereka.
+                  </div>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => void handleCopyInviteCode()}
+                  >
+                    <Copy size={14} weight="bold" aria-hidden="true" />
+                    Salin Kode
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={regenBusy}
+                    onClick={() => void handleRegenerateCode()}
+                  >
+                    <ArrowsClockwise size={14} weight="bold" aria-hidden="true" />
+                    {regenBusy ? 'Memperbarui...' : 'Buat Ulang'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* List of Connected Email Accounts */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                Akun Email yang Berbagi Pembukuan Ini ({cloudSession.family.connectedAccounts.length})
+              </div>
+              <ul style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {cloudSession.family.connectedAccounts.map((acc) => {
+                  const isMe = acc.id === cloudSession.user?.id;
+                  return (
+                    <li
+                      key={acc.id}
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '10px 12px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--bg-subtle)',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                          {acc.name}{' '}
+                          {isMe && (
+                            <span style={{ fontSize: '0.72rem', color: 'var(--accent-primary)', fontWeight: 700 }}>
+                              (Anda)
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{acc.email}</div>
+                      </div>
+                      <span className={acc.role === 'owner' ? 'badge badge-emerald' : 'badge'}>
+                        {acc.role === 'owner' ? 'Pemilik' : 'Anggota'}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+
+            {/* Connect to Partner's Ledger Form */}
+            <form
+              onSubmit={handleConnectSubmit}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+                paddingTop: 'var(--space-3)',
+                borderTop: '1px solid var(--border-subtle)',
+              }}
+              noValidate
+            >
+              <div>
+                <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Gabung ke Pembukuan Pasangan
+                </div>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                  Sudah punya akun sendiri dan ingin menggabungkan pembukuan dengan pasangan? Masukkan kode sambung mereka di bawah.
+                </div>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <input
+                  id="connect-invite-code"
+                  type="text"
+                  className="input mono-num"
+                  placeholder="ARTH-XXXXXX"
+                  aria-label="Kode sambung keluarga pasangan"
+                  style={{
+                    maxWidth: 220,
+                    letterSpacing: '0.08em',
+                    fontWeight: 700,
+                    textTransform: 'uppercase',
+                  }}
+                  value={connectCode}
+                  onChange={(e) => {
+                    setConnectCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12));
+                    if (connectError) setConnectError(null);
+                  }}
+                  disabled={connectBusy}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-secondary btn-sm"
+                  style={{ minHeight: 38 }}
+                  disabled={connectBusy || connectCode.trim().length < 6}
+                >
+                  <LinkSimple size={15} weight="bold" aria-hidden="true" />
+                  {connectBusy ? 'Menyambungkan...' : 'Sambungkan Akun'}
+                </button>
+                {cloudSession.family.connectedAccounts.length > 1 && (
+                  <button
+                    type="button"
+                    className="btn btn-danger-ghost btn-sm"
+                    style={{ marginLeft: 'auto' }}
+                    disabled={connectBusy}
+                    onClick={() => setConfirmDisconnectOpen(true)}
+                  >
+                    <LinkBreak size={15} weight="bold" aria-hidden="true" />
+                    Pisahkan Buku Saya
+                  </button>
+                )}
+              </div>
+
+              {connectError && (
+                <div
+                  role="alert"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '9px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--accent-rose-soft)',
+                    color: 'var(--accent-rose)',
+                    fontSize: '0.8rem',
+                    fontWeight: 500,
+                  }}
+                >
+                  <WarningCircle size={16} weight="fill" style={{ flexShrink: 0 }} aria-hidden="true" />
+                  <span>{connectError}</span>
+                </div>
+              )}
+            </form>
+          </div>
+        </section>
+      )}
+
       {/* Security: Passkeys (Fingerprint / Face ID) & Family PIN */}
       <section className="card">
         <div className="card-header">
@@ -981,6 +1352,25 @@ export function SettingsPage() {
         }
         confirmLabel={confirmMode === 'reset' ? 'Pulihkan Demo' : 'Kosongkan Data'}
         danger={confirmMode === 'clear'}
+      />
+
+      <ConfirmDialog
+        open={confirmConnectOpen}
+        onClose={() => setConfirmConnectOpen(false)}
+        onConfirm={() => void executeConnectFamily()}
+        title="Sambungkan ke Pembukuan Pasangan?"
+        message={`Akun Anda akan beralih ke pembukuan bersama dengan kode ${connectCode.trim().toUpperCase()}. Setelah tersambung, Anda dan pasangan akan melihat & mencatat pada satu buku yang sama.`}
+        confirmLabel="Ya, Sambungkan"
+      />
+
+      <ConfirmDialog
+        open={confirmDisconnectOpen}
+        onClose={() => setConfirmDisconnectOpen(false)}
+        onConfirm={() => void executeDisconnectFamily()}
+        title="Pisahkan dari Pembukuan Bersama?"
+        message="Akun Anda akan keluar dari pembukuan bersama ini dan memulai buku keuangan terpisah. Data pembukuan bersama pasangan Anda tetap aman."
+        confirmLabel="Pisahkan Buku"
+        danger
       />
     </div>
   );

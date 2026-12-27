@@ -139,15 +139,42 @@ export interface PasskeyInfo {
   lastUsedAt: number | null;
 }
 
+export interface AuthUserInfo {
+  id: string;
+  email: string;
+  name: string;
+  memberId: string;
+  role: 'owner' | 'member';
+}
+
+export interface ConnectedAccountInfo {
+  id: string;
+  email: string;
+  name: string;
+  memberId: string;
+  role: 'owner' | 'member';
+  createdAt: string;
+}
+
+export interface FamilyLinkInfo {
+  id: string;
+  name: string;
+  inviteCode: string;
+  connectedAccounts: ConnectedAccountInfo[];
+}
+
 export interface CloudSessionInfo {
   checking: boolean;
   cloudSyncAvailable: boolean;
   pinConfigured: boolean;
+  hasUsers: boolean;
   hasPasskeys: boolean;
   authenticated: boolean;
   authorized: boolean;
   memberId: string | null;
   memberName: string | null;
+  user: AuthUserInfo | null;
+  family: FamilyLinkInfo | null;
   passkeys: PasskeyInfo[];
   status: CloudSyncStatus;
   lastSyncedAt: string | null;

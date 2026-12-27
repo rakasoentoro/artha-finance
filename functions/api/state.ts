@@ -1,4 +1,12 @@
-import { jsonResponse, verifySession, type PagesContext } from '../lib/auth';
+import {
+  DEFAULT_FAMILY_ID,
+  ensureAuthTables,
+  jsonResponse,
+  verifySession,
+  type PagesContext,
+  type SessionPayload,
+  type UserRow,
+} from '../lib/auth';
 
 interface LedgerRow {
   id: string;
@@ -8,7 +16,6 @@ interface LedgerRow {
   updated_at: string;
 }
 
-const LEDGER_ID = 'family-primary';
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
 
 async function ensureLedgerTable(db: NonNullable<PagesContext['env']['DB']>): Promise<void> {
@@ -26,6 +33,21 @@ async function ensureLedgerTable(db: NonNullable<PagesContext['env']['DB']>): Pr
     .run();
 }
 
+async function resolveLedgerId(
+  db: NonNullable<PagesContext['env']['DB']>,
+  session: SessionPayload
+): Promise<string> {
+  if (session.userId) {
+    await ensureAuthTables(db);
+    const dbUser = await db
+      .prepare('SELECT family_id FROM users WHERE id = ?')
+      .bind(session.userId)
+      .first<Pick<UserRow, 'family_id'>>();
+    if (dbUser?.family_id) return dbUser.family_id;
+  }
+  return session.familyId || DEFAULT_FAMILY_ID;
+}
+
 export const onRequestGet = async (context: PagesContext): Promise<Response> => {
   const db = context.env?.DB;
   if (!db) {
@@ -34,20 +56,22 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
 
   const sessionRes = await verifySession(context.request, db);
   if (!sessionRes.valid) {
-    return jsonResponse({ error: 'Sesi tidak valid. Silakan masuk dengan PIN atau Sidik Jari.' }, 401);
+    return jsonResponse({ error: 'Sesi tidak valid. Silakan masuk terlebih dahulu.' }, 401);
   }
 
   try {
     await ensureLedgerTable(db);
+    const ledgerId = await resolveLedgerId(db, sessionRes.session);
     const row = await db
       .prepare('SELECT id, state_json, version, updated_by, updated_at FROM family_ledger WHERE id = ?')
-      .bind(LEDGER_ID)
+      .bind(ledgerId)
       .first<LedgerRow>();
 
     if (!row) {
       return jsonResponse({
         cloudSyncAvailable: true,
         initialized: false,
+        familyId: ledgerId,
         state: null,
         version: 0,
         updatedBy: null,
@@ -58,6 +82,7 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
     return jsonResponse({
       cloudSyncAvailable: true,
       initialized: true,
+      familyId: ledgerId,
       state: JSON.parse(row.state_json),
       version: row.version,
       updatedBy: row.updated_by,
@@ -106,6 +131,7 @@ export const onRequestPut = async (context: PagesContext): Promise<Response> => 
     }
 
     await ensureLedgerTable(db);
+    const ledgerId = await resolveLedgerId(db, sessionRes.session);
 
     const actor = sessionRes.session.memberName || 'Anggota Keluarga';
     const nowIso = new Date().toISOString();
@@ -113,7 +139,7 @@ export const onRequestPut = async (context: PagesContext): Promise<Response> => 
 
     const existing = await db
       .prepare('SELECT version FROM family_ledger WHERE id = ?')
-      .bind(LEDGER_ID)
+      .bind(ledgerId)
       .first<{ version: number }>();
 
     if (!existing) {
@@ -121,10 +147,10 @@ export const onRequestPut = async (context: PagesContext): Promise<Response> => 
         .prepare(
           'INSERT INTO family_ledger (id, state_json, version, updated_by, updated_at) VALUES (?, ?, 1, ?, ?)'
         )
-        .bind(LEDGER_ID, stateJson, actor, nowIso)
+        .bind(ledgerId, stateJson, actor, nowIso)
         .run();
 
-      return jsonResponse({ ok: true, version: 1, updatedBy: actor, updatedAt: nowIso });
+      return jsonResponse({ ok: true, familyId: ledgerId, version: 1, updatedBy: actor, updatedAt: nowIso });
     }
 
     const nextVersion = existing.version + 1;
@@ -132,10 +158,10 @@ export const onRequestPut = async (context: PagesContext): Promise<Response> => 
       .prepare(
         'UPDATE family_ledger SET state_json = ?, version = ?, updated_by = ?, updated_at = ? WHERE id = ?'
       )
-      .bind(stateJson, nextVersion, actor, nowIso, LEDGER_ID)
+      .bind(stateJson, nextVersion, actor, nowIso, ledgerId)
       .run();
 
-    return jsonResponse({ ok: true, version: nextVersion, updatedBy: actor, updatedAt: nowIso });
+    return jsonResponse({ ok: true, familyId: ledgerId, version: nextVersion, updatedBy: actor, updatedAt: nowIso });
   } catch (err) {
     return jsonResponse(
       { error: err instanceof Error ? err.message : 'Failed to save family ledger' },
@@ -143,3 +169,4 @@ export const onRequestPut = async (context: PagesContext): Promise<Response> => 
     );
   }
 };
+

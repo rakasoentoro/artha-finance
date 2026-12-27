@@ -375,6 +375,7 @@ function ArthaWorkspace() {
     return (
       <FamilyAuthGate
         pinConfigured={cloudSession.pinConfigured}
+        hasUsers={cloudSession.hasUsers}
         hasPasskeys={cloudSession.hasPasskeys}
         onAuthenticated={syncFromCloud}
       />

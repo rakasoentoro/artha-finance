@@ -158,11 +158,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     checking: true,
     cloudSyncAvailable: false,
     pinConfigured: false,
+    hasUsers: false,
     hasPasskeys: false,
     authenticated: false,
     authorized: false,
     memberId: null,
     memberName: null,
+    user: null,
+    family: null,
     passkeys: [],
     status: 'local',
     lastSyncedAt: null,
@@ -245,11 +248,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const me = (await meRes.json()) as {
         cloudSyncAvailable: boolean;
         pinConfigured: boolean;
+        hasUsers?: boolean;
         hasPasskeys: boolean;
         authenticated: boolean;
         authorized: boolean;
         memberId: string | null;
         memberName: string | null;
+        user?: CloudSessionInfo['user'];
+        family?: CloudSessionInfo['family'];
         passkeys?: CloudSessionInfo['passkeys'];
       };
 
@@ -258,11 +264,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           checking: false,
           cloudSyncAvailable: false,
           pinConfigured: false,
+          hasUsers: false,
           hasPasskeys: false,
           authenticated: false,
           authorized: false,
           memberId: null,
           memberName: null,
+          user: null,
+          family: null,
           passkeys: [],
           status: 'local',
           lastSyncedAt: null,
@@ -277,11 +286,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           checking: false,
           cloudSyncAvailable: true,
           pinConfigured: me.pinConfigured,
+          hasUsers: Boolean(me.hasUsers),
           hasPasskeys: me.hasPasskeys,
           authenticated: false,
           authorized: false,
           memberId: null,
           memberName: null,
+          user: null,
+          family: null,
           passkeys: [],
           status: 'local',
           lastSyncedAt: null,
@@ -295,11 +307,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         checking: false,
         cloudSyncAvailable: true,
         pinConfigured: me.pinConfigured,
+        hasUsers: Boolean(me.hasUsers),
         hasPasskeys: me.hasPasskeys,
         authenticated: true,
         authorized: true,
         memberId: me.memberId,
         memberName: me.memberName,
+        user: me.user ?? null,
+        family: me.family ?? null,
         passkeys: me.passkeys ?? [],
         status: 'syncing',
       }));
@@ -308,6 +323,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
       const payload = (await stateRes.json()) as {
         initialized: boolean;
+        familyId?: string;
         state: Partial<FinanceState> | null;
         updatedAt: string | null;
         updatedBy: string | null;
@@ -317,34 +333,93 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       if (payload.initialized && payload.state) {
         const normalized = normalizeFinanceState(payload.state);
-        if (me.memberId) {
+        let addedMember = false;
+        if (me.user) {
+          const emailLower = me.user.email.toLowerCase();
+          let matched = normalized.members.find(
+            (m) => m.id === me.user!.memberId || (m.email && m.email.toLowerCase() === emailLower)
+          );
+          if (!matched) {
+            const palette = ['#2563EB', '#0D9488', '#059669', '#D97706', '#E11D48', '#0284C7'];
+            matched = {
+              id: me.user.memberId,
+              name: me.user.name,
+              roleLabel: me.user.role === 'owner' ? 'Pemilik' : 'Anggota',
+              email: me.user.email,
+              color: palette[normalized.members.length % palette.length],
+            };
+            normalized.members = [...normalized.members, matched];
+            addedMember = true;
+          }
+          normalized.settings.activeMemberId = matched.id;
+          normalized.settings.userName = matched.name;
+          if (me.family?.name) {
+            normalized.settings.familyName = me.family.name;
+          }
+        } else if (me.memberId) {
           const matched = normalized.members.find((m) => m.id === me.memberId);
           if (matched) {
             normalized.settings.activeMemberId = matched.id;
             normalized.settings.userName = matched.name;
           }
         }
-        skipNextUploadRef.current = true;
+        skipNextUploadRef.current = !addedMember;
         setState(normalized);
         setCloudSession({
           checking: false,
           cloudSyncAvailable: true,
           pinConfigured: me.pinConfigured,
+          hasUsers: Boolean(me.hasUsers),
           hasPasskeys: me.hasPasskeys,
           authenticated: true,
           authorized: true,
           memberId: me.memberId,
           memberName: me.memberName,
+          user: me.user ?? null,
+          family: me.family ?? null,
           passkeys: me.passkeys ?? [],
           status: 'synced',
           lastSyncedAt: payload.updatedAt,
           lastUpdatedBy: payload.updatedBy,
         });
       } else {
-        setState((current) => {
-          void uploadStateToCloud(current);
-          return current;
-        });
+        // Brand-new family ledger: initialize cleanly with the logged-in user instead of leaking local cache
+        const freshState = me.user
+          ? (() => {
+              const base = createEmptyState();
+              base.members = [
+                {
+                  id: me.user.memberId,
+                  name: me.user.name,
+                  roleLabel: me.user.role === 'owner' ? 'Pemilik' : 'Anggota',
+                  email: me.user.email,
+                  color: '#2563EB',
+                },
+                {
+                  id: 'mem-shared',
+                  name: 'Kas Bersama',
+                  roleLabel: 'Rekening Gabungan',
+                  color: '#059669',
+                  isSharedPool: true,
+                },
+              ];
+              base.settings.activeMemberId = me.user.memberId;
+              base.settings.userName = me.user.name;
+              base.settings.familyName = me.family?.name || `Keluarga ${me.user.name}`;
+              return base;
+            })()
+          : null;
+
+        if (freshState) {
+          skipNextUploadRef.current = true;
+          setState(freshState);
+          void uploadStateToCloud(freshState);
+        } else {
+          setState((current) => {
+            void uploadStateToCloud(current);
+            return current;
+          });
+        }
       }
     } catch {
       setCloudSession((prev) => ({ ...prev, checking: false, cloudSyncAvailable: false, status: 'local' }));

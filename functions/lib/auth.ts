@@ -22,8 +22,33 @@ export interface PagesContext {
 export interface SessionPayload {
   memberId: string;
   memberName: string;
+  userId?: string;
+  email?: string;
+  familyId?: string;
+  role?: 'owner' | 'member';
   iat: number;
   exp: number;
+}
+
+export interface FamilyRow {
+  id: string;
+  name: string;
+  invite_code: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UserRow {
+  id: string;
+  email: string;
+  name: string;
+  password_hash: string;
+  password_salt: string;
+  family_id: string;
+  member_id: string;
+  role: 'owner' | 'member';
+  created_at: string;
+  updated_at: string;
 }
 
 export interface AuthConfigRow {
@@ -52,6 +77,7 @@ export interface PasskeyRow {
 
 export const SESSION_COOKIE_NAME = 'artha_session';
 export const SESSION_DURATION_SECONDS = 90 * 24 * 60 * 60; // 90 days
+export const DEFAULT_FAMILY_ID = 'family-primary';
 const AUTH_CONFIG_ID = 'family-auth';
 const MAX_FAILED_ATTEMPTS = 6;
 const LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
@@ -167,6 +193,42 @@ export async function ensureAuthTables(db: D1DatabaseLike): Promise<void> {
     )
     .bind()
     .run();
+
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS families (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        invite_code TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`
+    )
+    .bind()
+    .run();
+
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        password_salt TEXT NOT NULL,
+        family_id TEXT NOT NULL,
+        member_id TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'owner',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`
+    )
+    .bind()
+    .run();
+
+  await db
+    .prepare('CREATE INDEX IF NOT EXISTS idx_users_family_id ON users(family_id)')
+    .bind()
+    .run();
 }
 
 export async function getOrCreateAuthConfig(db: D1DatabaseLike): Promise<AuthConfigRow> {
@@ -254,12 +316,22 @@ export async function createSessionCookie(
   request: Request,
   secret: string,
   memberId: string,
-  memberName: string
+  memberName: string,
+  extra?: {
+    userId?: string;
+    email?: string;
+    familyId?: string;
+    role?: 'owner' | 'member';
+  }
 ): Promise<string> {
   const nowSec = Math.floor(Date.now() / 1000);
   const payload: SessionPayload = {
     memberId,
     memberName,
+    userId: extra?.userId,
+    email: extra?.email,
+    familyId: extra?.familyId ?? DEFAULT_FAMILY_ID,
+    role: extra?.role,
     iat: nowSec,
     exp: nowSec + SESSION_DURATION_SECONDS,
   };
@@ -381,3 +453,156 @@ export async function clearFailedAttempts(request: Request, db: D1DatabaseLike):
 export function isValidSixDigitPin(pin: unknown): pin is string {
   return typeof pin === 'string' && /^\d{6}$/.test(pin);
 }
+
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+export function isValidEmail(email: unknown): email is string {
+  if (typeof email !== 'string') return false;
+  const trimmed = email.trim().toLowerCase();
+  if (trimmed.length < 5 || trimmed.length > 254) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed);
+}
+
+export function normalizeInviteCode(code: string): string {
+  return code.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+}
+
+const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateInviteCode(): string {
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  let suffix = '';
+  for (let i = 0; i < 6; i++) {
+    suffix += INVITE_ALPHABET[bytes[i] % INVITE_ALPHABET.length];
+  }
+  return `ARTH-${suffix}`;
+}
+
+export function makeEntityId(prefix: string): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  return `${prefix}-${bytesToBase64Url(bytes).slice(0, 10)}`;
+}
+
+export async function hashPassword(password: string, saltBase64Url?: string): Promise<{ hash: string; salt: string }> {
+  return hashPin(password, saltBase64Url);
+}
+
+export async function verifyPasswordHash(password: string, expectedHash: string, salt: string): Promise<boolean> {
+  return verifyPinHash(password, expectedHash, salt);
+}
+
+export async function checkRateLimitByKey(
+  key: string,
+  db: D1DatabaseLike
+): Promise<{ allowed: boolean; retryAfterSec?: number }> {
+  const row = await db
+    .prepare('SELECT failed_count, locked_until FROM login_attempts WHERE ip_key = ?')
+    .bind(key)
+    .first<{ failed_count: number; locked_until: number }>();
+
+  const now = Date.now();
+  if (row && row.locked_until > now) {
+    return { allowed: false, retryAfterSec: Math.ceil((row.locked_until - now) / 1000) };
+  }
+  return { allowed: true };
+}
+
+export async function recordFailedAttemptByKey(key: string, db: D1DatabaseLike): Promise<number> {
+  const now = Date.now();
+  const row = await db
+    .prepare('SELECT failed_count, locked_until FROM login_attempts WHERE ip_key = ?')
+    .bind(key)
+    .first<{ failed_count: number; locked_until: number }>();
+
+  const prevCount = row && row.locked_until <= now ? row.failed_count : 0;
+  const nextCount = prevCount + 1;
+  const lockedUntil = nextCount >= MAX_FAILED_ATTEMPTS ? now + LOCKOUT_MS : 0;
+
+  await db
+    .prepare(
+      `INSERT INTO login_attempts (ip_key, failed_count, locked_until)
+       VALUES (?, ?, ?)
+       ON CONFLICT(ip_key) DO UPDATE SET failed_count = excluded.failed_count, locked_until = excluded.locked_until`
+    )
+    .bind(key, nextCount, lockedUntil)
+    .run();
+
+  return Math.max(0, MAX_FAILED_ATTEMPTS - nextCount);
+}
+
+export async function clearFailedAttemptsByKey(key: string, db: D1DatabaseLike): Promise<void> {
+  await db.prepare('DELETE FROM login_attempts WHERE ip_key = ?').bind(key).run();
+}
+
+export async function createUniqueFamily(
+  db: D1DatabaseLike,
+  name: string,
+  fixedId?: string
+): Promise<FamilyRow> {
+  await ensureAuthTables(db);
+  const now = new Date().toISOString();
+  const id = fixedId ?? makeEntityId('fam');
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const inviteCode = generateInviteCode();
+    try {
+      await db
+        .prepare(
+          'INSERT INTO families (id, name, invite_code, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
+        )
+        .bind(id, name, inviteCode, now, now)
+        .run();
+      return { id, name, invite_code: inviteCode, created_at: now, updated_at: now };
+    } catch {
+      // Retry on invite_code collision
+    }
+  }
+  throw new Error('Gagal membuat kode undangan keluarga unik.');
+}
+
+export async function getOrCreateFamily(db: D1DatabaseLike, familyId: string, fallbackName = 'Keluarga Artha'): Promise<FamilyRow> {
+  await ensureAuthTables(db);
+  const existing = await db
+    .prepare('SELECT id, name, invite_code, created_at, updated_at FROM families WHERE id = ?')
+    .bind(familyId)
+    .first<FamilyRow>();
+
+  if (existing) return existing;
+  return createUniqueFamily(db, fallbackName, familyId);
+}
+
+export async function getFamilyConnectedAccounts(
+  db: D1DatabaseLike,
+  familyId: string
+): Promise<
+  Array<{
+    id: string;
+    email: string;
+    name: string;
+    memberId: string;
+    role: 'owner' | 'member';
+    createdAt: string;
+  }>
+> {
+  await ensureAuthTables(db);
+  const res = await db
+    .prepare(
+      'SELECT id, email, name, member_id, role, created_at FROM users WHERE family_id = ? ORDER BY created_at ASC'
+    )
+    .bind(familyId)
+    .all<Pick<UserRow, 'id' | 'email' | 'name' | 'member_id' | 'role' | 'created_at'>>();
+
+  return (res.results ?? []).map((u) => ({
+    id: u.id,
+    email: u.email,
+    name: u.name,
+    memberId: u.member_id,
+    role: u.role === 'member' ? 'member' : 'owner',
+    createdAt: u.created_at,
+  }));
+}
+
