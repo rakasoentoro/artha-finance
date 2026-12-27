@@ -13,6 +13,7 @@ export interface D1DatabaseLike {
 export interface AuthEnv {
   DB?: D1DatabaseLike;
   GOOGLE_CLIENT_ID?: string;
+  FIREBASE_API_KEY?: string;
   GEMINI_API_KEY?: string;
 }
 

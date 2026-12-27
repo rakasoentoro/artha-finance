@@ -25,54 +25,113 @@ interface GoogleTokenInfo {
   picture?: string;
 }
 
+interface FirebaseLookupResponse {
+  users?: Array<{
+    localId?: string;
+    email?: string;
+    emailVerified?: boolean;
+    displayName?: string;
+    photoUrl?: string;
+    providerUserInfo?: Array<{
+      providerId?: string;
+      rawId?: string;
+      email?: string;
+      displayName?: string;
+      photoUrl?: string;
+    }>;
+  }>;
+}
+
+const DEFAULT_FIREBASE_API_KEY = 'AIzaSyBcQN2gPZFPD0MvzxjIMpITGQIiIAVJ4co';
+
 export const onRequestPost = async (context: PagesContext): Promise<Response> => {
   const db = context.env?.DB;
   if (!db) return jsonResponse({ error: 'Database belum terhubung.' }, 503);
 
   const expectedClientId = context.env?.GOOGLE_CLIENT_ID?.trim();
-  if (!expectedClientId) {
-    return jsonResponse(
-      {
-        error:
-          'Login Google belum diaktifkan di server (GOOGLE_CLIENT_ID belum dikonfigurasi). Silakan daftar atau masuk dengan email.',
-      },
-      503
-    );
-  }
+  const firebaseApiKey = context.env?.FIREBASE_API_KEY?.trim() || DEFAULT_FIREBASE_API_KEY;
 
   try {
     await ensureAuthTables(db);
     const body = (await context.request.json()) as {
       credential?: string;
+      firebaseIdToken?: string;
       inviteCode?: string;
     };
 
+    const firebaseIdToken = typeof body?.firebaseIdToken === 'string' ? body.firebaseIdToken.trim() : '';
     const credential = typeof body?.credential === 'string' ? body.credential.trim() : '';
-    if (!credential) {
+
+    if (!firebaseIdToken && !credential) {
       return jsonResponse({ error: 'Token login Google tidak ditemukan.' }, 400);
     }
 
-    const tokenRes = await fetch(
-      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
-    );
-    if (!tokenRes.ok) {
-      return jsonResponse({ error: 'Token Google tidak valid atau sudah kedaluwarsa.' }, 401);
+    let rawEmail = '';
+    let googleSub = '';
+    let displayName = '';
+    let pictureUrl: string | null = null;
+
+    if (firebaseIdToken) {
+      const lookupRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: firebaseIdToken }),
+        }
+      );
+
+      if (!lookupRes.ok) {
+        return jsonResponse({ error: 'Token Google Firebase tidak valid atau sudah kedaluwarsa.' }, 401);
+      }
+
+      const lookupData = (await lookupRes.json()) as FirebaseLookupResponse;
+      const fbUser = lookupData.users?.[0];
+      const googleProvider = fbUser?.providerUserInfo?.find((p) => p.providerId === 'google.com');
+
+      if (!fbUser || !fbUser.email || (!fbUser.emailVerified && !googleProvider)) {
+        return jsonResponse({ error: 'Akun Google harus memiliki email yang terverifikasi.' }, 401);
+      }
+
+      rawEmail = fbUser.email;
+      googleSub = googleProvider?.rawId || fbUser.localId || '';
+      displayName =
+        (fbUser.displayName && fbUser.displayName.trim()) ||
+        (googleProvider?.displayName && googleProvider.displayName.trim()) ||
+        rawEmail.split('@')[0];
+      const rawPic = fbUser.photoUrl || googleProvider?.photoUrl || '';
+      pictureUrl = typeof rawPic === 'string' && rawPic.startsWith('https://') ? rawPic : null;
+    } else {
+      if (!expectedClientId) {
+        return jsonResponse(
+          { error: 'Login Google GIS belum dikonfigurasi. Gunakan tombol Sign in with Google.' },
+          503
+        );
+      }
+      const tokenRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+      );
+      if (!tokenRes.ok) {
+        return jsonResponse({ error: 'Token Google tidak valid atau sudah kedaluwarsa.' }, 401);
+      }
+
+      const info = (await tokenRes.json()) as GoogleTokenInfo;
+      if (info.aud !== expectedClientId) {
+        return jsonResponse({ error: 'Token Google bukan untuk aplikasi ini.' }, 401);
+      }
+
+      const emailVerified = info.email_verified === true || info.email_verified === 'true';
+      if (!emailVerified || !info.email || !info.sub) {
+        return jsonResponse({ error: 'Akun Google harus memiliki email yang terverifikasi.' }, 401);
+      }
+
+      rawEmail = info.email;
+      googleSub = info.sub;
+      displayName = (info.name && info.name.trim()) || rawEmail.split('@')[0];
+      pictureUrl = typeof info.picture === 'string' && info.picture.startsWith('https://') ? info.picture : null;
     }
 
-    const info = (await tokenRes.json()) as GoogleTokenInfo;
-    if (info.aud !== expectedClientId) {
-      return jsonResponse({ error: 'Token Google bukan untuk aplikasi ini.' }, 401);
-    }
-
-    const emailVerified = info.email_verified === true || info.email_verified === 'true';
-    if (!emailVerified || !info.email || !info.sub) {
-      return jsonResponse({ error: 'Akun Google harus memiliki email yang terverifikasi.' }, 401);
-    }
-
-    const email = normalizeEmail(info.email);
-    const googleSub = info.sub;
-    const displayName = (info.name && info.name.trim()) || email.split('@')[0];
-    const pictureUrl = typeof info.picture === 'string' && info.picture.startsWith('https://') ? info.picture : null;
+    const email = normalizeEmail(rawEmail);
 
     let user = await db
       .prepare('SELECT * FROM users WHERE email = ? OR google_sub = ? LIMIT 1')

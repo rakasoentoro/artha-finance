@@ -12,6 +12,7 @@ import {
   WarningCircle,
 } from '@phosphor-icons/react';
 import { detectPasskeySupport, loginWithPasskey } from '../utils/passkey';
+import { completeFirebaseGoogleRedirect, signInWithFirebaseGoogle } from '../utils/firebaseAuth';
 import { getRememberedUser } from '../context/FinanceContext';
 import { WelcomeAuthArt } from './EditorialArt';
 import { UserAvatar } from './UserAvatar';
@@ -201,15 +202,75 @@ export function FamilyAuthGate({
     setGoogleHint(null);
   };
 
-  const handleGoogleFallbackClick = () => {
+  // Complete pending Firebase Google redirect sign-in if mobile browser used redirect fallback
+  useEffect(() => {
+    let active = true;
+    void completeFirebaseGoogleRedirect().then(async (idToken) => {
+      if (!active || !idToken) return;
+      setBusy(true);
+      setError(null);
+      try {
+        const r = await fetch('/api/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            firebaseIdToken: idToken,
+            inviteCode: showInviteInput && inviteCode.trim() ? inviteCode.trim() : undefined,
+          }),
+        });
+        const data = (await r.json().catch(() => ({}))) as { error?: string };
+        if (!r.ok) {
+          if (active) setError(data.error ?? 'Gagal masuk dengan Google.');
+          return;
+        }
+        await onAuthenticated();
+      } catch {
+        if (active) setError('Gagal terhubung ke server saat masuk dengan Google.');
+      } finally {
+        if (active) setBusy(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [inviteCode, onAuthenticated, showInviteInput]);
+
+  const handleGoogleFallbackClick = async () => {
     setError(null);
-    if (!googleClientId) {
-      setGoogleHint(
-        'Tombol Google siap dipakai setelah variabel GOOGLE_CLIENT_ID ditambahkan di Cloudflare Pages. Untuk sekarang, silakan masuk atau daftar memakai email Anda.'
-      );
-      return;
+    setGoogleHint(null);
+    setBusy(true);
+    try {
+      const fbRes = await signInWithFirebaseGoogle();
+      if (!fbRes.ok) {
+        if (!fbRes.cancelled) {
+          if (fbRes.redirected) {
+            setGoogleHint(fbRes.error);
+          } else {
+            setError(fbRes.error);
+          }
+        }
+        return;
+      }
+
+      const r = await fetch('/api/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          firebaseIdToken: fbRes.idToken,
+          inviteCode: showInviteInput && inviteCode.trim() ? inviteCode.trim() : undefined,
+        }),
+      });
+      const data = (await r.json().catch(() => ({}))) as { error?: string };
+      if (!r.ok) {
+        setError(data.error ?? 'Gagal masuk dengan Google.');
+        return;
+      }
+      await onAuthenticated();
+    } catch {
+      setError('Gagal terhubung ke server saat masuk dengan Google.');
+    } finally {
+      setBusy(false);
     }
-    window.google?.accounts?.id?.prompt();
   };
 
   const handleEmailLogin = async (e: React.FormEvent) => {
