@@ -5,13 +5,14 @@ export const DEFAULT_MEMBERS: FamilyMember[] = [
     id: 'mem-raka',
     name: 'Raka',
     roleLabel: 'Ayah',
-    email: 'sweetylatte91@gmail.com',
+    email: 'rakasoentoro@gmail.com',
     color: '#2563EB',
   },
   {
     id: 'mem-dina',
     name: 'Dina',
     roleLabel: 'Ibu',
+    email: 'sweetylatte91@gmail.com',
     color: '#0D9488',
   },
   {

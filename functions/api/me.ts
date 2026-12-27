@@ -17,7 +17,7 @@ interface PagesContext {
   env: Env;
 }
 
-const DEFAULT_ALLOWED_EMAILS = ['sweetylatte91@gmail.com'];
+const DEFAULT_ALLOWED_EMAILS = ['sweetylatte91@gmail.com', 'rakasoentoro@gmail.com'];
 
 function parseAllowedEmails(raw?: string): Set<string> {
   const list = raw

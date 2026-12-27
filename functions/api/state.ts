@@ -27,7 +27,7 @@ interface LedgerRow {
 
 const LEDGER_ID = 'family-primary';
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024; // 2 MiB safety cap
-const DEFAULT_ALLOWED_EMAILS = ['sweetylatte91@gmail.com'];
+const DEFAULT_ALLOWED_EMAILS = ['sweetylatte91@gmail.com', 'rakasoentoro@gmail.com'];
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
