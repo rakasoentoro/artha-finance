@@ -128,12 +128,27 @@ export interface FinanceState {
 
 export type CloudSyncStatus = 'local' | 'syncing' | 'synced' | 'error';
 
+export interface PasskeyInfo {
+  id: string;
+  memberId: string;
+  memberName: string;
+  deviceName: string;
+  deviceType: 'singleDevice' | 'multiDevice';
+  backedUp: boolean;
+  registeredAt: number;
+  lastUsedAt: number | null;
+}
+
 export interface CloudSessionInfo {
   checking: boolean;
   cloudSyncAvailable: boolean;
+  pinConfigured: boolean;
+  hasPasskeys: boolean;
   authenticated: boolean;
   authorized: boolean;
-  authenticatedEmail: string | null;
+  memberId: string | null;
+  memberName: string | null;
+  passkeys: PasskeyInfo[];
   status: CloudSyncStatus;
   lastSyncedAt: string | null;
   lastUpdatedBy: string | null;

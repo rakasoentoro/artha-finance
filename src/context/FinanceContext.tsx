@@ -102,6 +102,7 @@ interface FinanceContextValue {
   state: FinanceState;
   cloudSession: CloudSessionInfo;
   syncFromCloud: () => Promise<void>;
+  logoutCloudSession: () => Promise<void>;
   toasts: ToastMessage[];
   dismissToast: (id: string) => void;
   pushToast: (toast: Omit<ToastMessage, 'id'>) => void;
@@ -156,9 +157,13 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [cloudSession, setCloudSession] = useState<CloudSessionInfo>({
     checking: true,
     cloudSyncAvailable: false,
+    pinConfigured: false,
+    hasPasskeys: false,
     authenticated: false,
     authorized: false,
-    authenticatedEmail: null,
+    memberId: null,
+    memberName: null,
+    passkeys: [],
     status: 'local',
     lastSyncedAt: null,
     lastUpdatedBy: null,
@@ -227,7 +232,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     };
   }, [state, uploadStateToCloud]);
 
-  // Initial Cloudflare Access identity & D1 shared ledger hydration
+  // Initial session check & D1 shared ledger hydration
   const syncFromCloud = useCallback(async () => {
     try {
       const meRes = await fetch('/api/me', { cache: 'no-store' });
@@ -238,19 +243,27 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       }
 
       const me = (await meRes.json()) as {
+        cloudSyncAvailable: boolean;
+        pinConfigured: boolean;
+        hasPasskeys: boolean;
         authenticated: boolean;
         authorized: boolean;
-        email: string | null;
-        cloudSyncAvailable: boolean;
+        memberId: string | null;
+        memberName: string | null;
+        passkeys?: CloudSessionInfo['passkeys'];
       };
 
       if (!me.cloudSyncAvailable) {
         setCloudSession({
           checking: false,
-          authenticated: me.authenticated,
-          authorized: me.authorized,
-          authenticatedEmail: me.email,
           cloudSyncAvailable: false,
+          pinConfigured: false,
+          hasPasskeys: false,
+          authenticated: false,
+          authorized: false,
+          memberId: null,
+          memberName: null,
+          passkeys: [],
           status: 'local',
           lastSyncedAt: null,
           lastUpdatedBy: null,
@@ -258,16 +271,19 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      // Fail-closed: if deployed with D1 cloud backend but visitor is not verified via Cloudflare Access allowlist
       if (!me.authorized) {
         cloudReadyRef.current = false;
         setCloudSession({
           checking: false,
-          authenticated: me.authenticated,
-          authorized: false,
-          authenticatedEmail: null,
           cloudSyncAvailable: true,
-          status: 'error',
+          pinConfigured: me.pinConfigured,
+          hasPasskeys: me.hasPasskeys,
+          authenticated: false,
+          authorized: false,
+          memberId: null,
+          memberName: null,
+          passkeys: [],
+          status: 'local',
           lastSyncedAt: null,
           lastUpdatedBy: null,
         });
@@ -277,10 +293,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       setCloudSession((prev) => ({
         ...prev,
         checking: false,
+        cloudSyncAvailable: true,
+        pinConfigured: me.pinConfigured,
+        hasPasskeys: me.hasPasskeys,
         authenticated: true,
         authorized: true,
-        authenticatedEmail: me.email,
-        cloudSyncAvailable: true,
+        memberId: me.memberId,
+        memberName: me.memberName,
+        passkeys: me.passkeys ?? [],
         status: 'syncing',
       }));
 
@@ -297,10 +317,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       if (payload.initialized && payload.state) {
         const normalized = normalizeFinanceState(payload.state);
-        if (me.email) {
-          const matched = normalized.members.find(
-            (m) => m.email?.toLowerCase() === me.email?.toLowerCase()
-          );
+        if (me.memberId) {
+          const matched = normalized.members.find((m) => m.id === me.memberId);
           if (matched) {
             normalized.settings.activeMemberId = matched.id;
             normalized.settings.userName = matched.name;
@@ -310,10 +328,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         setState(normalized);
         setCloudSession({
           checking: false,
+          cloudSyncAvailable: true,
+          pinConfigured: me.pinConfigured,
+          hasPasskeys: me.hasPasskeys,
           authenticated: true,
           authorized: true,
-          cloudSyncAvailable: true,
-          authenticatedEmail: me.email,
+          memberId: me.memberId,
+          memberName: me.memberName,
+          passkeys: me.passkeys ?? [],
           status: 'synced',
           lastSyncedAt: payload.updatedAt,
           lastUpdatedBy: payload.updatedBy,
@@ -325,10 +347,19 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         });
       }
     } catch {
-      // Running locally without Cloudflare Pages Functions — remain gracefully in local mode
       setCloudSession((prev) => ({ ...prev, checking: false, cloudSyncAvailable: false, status: 'local' }));
     }
   }, [uploadStateToCloud]);
+
+  const logoutCloudSession = useCallback(async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore network errors on logout
+    }
+    cloudReadyRef.current = false;
+    await syncFromCloud();
+  }, [syncFromCloud]);
 
   useEffect(() => {
     void syncFromCloud();
@@ -775,6 +806,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         state,
         cloudSession,
         syncFromCloud,
+        logoutCloudSession,
         toasts,
         dismissToast,
         pushToast,

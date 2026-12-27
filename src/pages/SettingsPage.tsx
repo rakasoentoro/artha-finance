@@ -5,10 +5,13 @@ import {
   Desktop,
   DownloadSimple,
   EyeSlash,
+  Fingerprint,
+  Key,
   Moon,
   PencilSimple,
   Plus,
   ShieldCheck,
+  SignOut,
   Sun,
   Trash,
   UploadSimple,
@@ -18,6 +21,7 @@ import {
 import { useFinance } from '../context/FinanceContext';
 import type { ColorSchemePreference, CurrencyCode, FamilyMember, FinanceState } from '../types/finance';
 import { downloadFile, exportTransactionsToCSV, getTodayYMD } from '../utils/format';
+import { detectPasskeySupport, registerDevicePasskey } from '../utils/passkey';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ModalDialog } from '../components/ModalDialog';
 
@@ -28,6 +32,7 @@ export function SettingsPage() {
     state,
     cloudSession,
     syncFromCloud,
+    logoutCloudSession,
     updateSettings,
     addMember,
     updateMember,
@@ -43,6 +48,16 @@ export function SettingsPage() {
   const [systemPrefersDark, setSystemPrefersDark] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)').matches : false
   );
+
+  // Passkey & PIN security state
+  const [passkeySupported, setPasskeySupported] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [currentPin, setCurrentPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmNewPin, setConfirmNewPin] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [pinBusy, setPinBusy] = useState(false);
 
   // Member modal state
   const [memberModalOpen, setMemberModalOpen] = useState(false);
@@ -68,6 +83,95 @@ export function SettingsPage() {
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void detectPasskeySupport().then((res) => {
+      if (active) setPasskeySupported(res.supported);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const activeMember =
+    state.members.find((m) => m.id === state.settings.activeMemberId) ?? state.members[0];
+
+  const handleRegisterPasskey = async () => {
+    if (!activeMember) return;
+    setPasskeyBusy(true);
+    try {
+      const res = await registerDevicePasskey({
+        memberId: activeMember.id,
+        memberName: activeMember.name,
+        promotion: false, // Management flow allows platform & external keys per Modern Web Guidance
+      });
+      if (!res.ok) {
+        if (!res.cancelled) {
+          pushToast({ title: 'Pendaftaran Passkey gagal', description: res.error, variant: 'error' });
+        }
+        return;
+      }
+      await syncFromCloud();
+      pushToast({
+        title: 'Sidik Jari / Face ID aktif',
+        description: `Terhubung ke profil ${activeMember.name}.`,
+        variant: 'success',
+      });
+    } finally {
+      setPasskeyBusy(false);
+    }
+  };
+
+  const handleDeletePasskey = async (id: string) => {
+    try {
+      const res = await fetch('/api/auth/passkey/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+      if (!res.ok) throw new Error('Gagal menghapus passkey');
+      await syncFromCloud();
+      pushToast({ title: 'Passkey perangkat dihapus', variant: 'warning' });
+    } catch {
+      pushToast({ title: 'Gagal menghapus passkey', variant: 'error' });
+    }
+  };
+
+  const handleChangePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinError(null);
+    if (currentPin.length !== 6 || newPin.length !== 6) {
+      setPinError('PIN lama dan PIN baru wajib berupa 6 digit angka.');
+      return;
+    }
+    if (newPin !== confirmNewPin) {
+      setPinError('Konfirmasi PIN baru tidak cocok.');
+      return;
+    }
+    setPinBusy(true);
+    try {
+      const res = await fetch('/api/auth/change-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPin, newPin }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setPinError(data.error ?? 'Gagal mengubah PIN.');
+        return;
+      }
+      setPinModalOpen(false);
+      setCurrentPin('');
+      setNewPin('');
+      setConfirmNewPin('');
+      pushToast({ title: 'PIN Keluarga berhasil diperbarui', variant: 'success' });
+    } catch {
+      setPinError('Gagal menghubungi server.');
+    } finally {
+      setPinBusy(false);
+    }
+  };
 
   const openAddMember = () => {
     setEditingMember(null);
@@ -182,29 +286,37 @@ export function SettingsPage() {
     },
   ];
 
+  const digitsOnly = (v: string) => v.replace(/\D/g, '').slice(0, 6);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', maxWidth: 880 }}>
-      {/* Family Members & Cloud Access Section */}
+      {/* Security: Passkeys (Fingerprint / Face ID) & Family PIN */}
       <section className="card">
         <div className="card-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div className="kpi-icon-box" style={{ width: 34, height: 34 }}>
-              <UsersThree size={18} weight="duotone" aria-hidden="true" />
+              <Fingerprint size={19} weight="duotone" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="card-title">Anggota Keluarga & Sumber Dana</h2>
+              <h2 className="card-title">Keamanan, PIN & Sidik Jari (Passkey)</h2>
               <p className="card-description">
-                Kelola daftar anggota pemilik dompet. Jika email diisi, login OTP keluarga otomatis dikenali.
+                Masuk 1 sentuhan dengan Sidik Jari / Face ID di HP dan sesi otomatis aktif 90 hari.
               </p>
             </div>
           </div>
-          <button type="button" className="btn btn-primary btn-sm" onClick={openAddMember}>
-            <Plus size={14} weight="bold" aria-hidden="true" />
-            Tambah Anggota
-          </button>
+          {cloudSession.cloudSyncAvailable && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => void logoutCloudSession()}
+            >
+              <SignOut size={15} weight="bold" aria-hidden="true" />
+              Keluar
+            </button>
+          )}
         </div>
 
-        {/* Sync Status Banner */}
+        {/* Cloud Sync Banner */}
         <div
           style={{
             display: 'flex',
@@ -228,21 +340,124 @@ export function SettingsPage() {
             <div>
               <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                 {cloudSession.cloudSyncAvailable
-                  ? 'Sinkronisasi Cloud Keluarga Aktif'
+                  ? 'Sinkronisasi Cloud Keluarga Aktif (Sesi 90 Hari)'
                   : 'Mode Penyimpanan Lokal Perangkat'}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                {cloudSession.authenticatedEmail
-                  ? `Masuk sebagai ${cloudSession.authenticatedEmail}`
-                  : 'Saat dideploy di Cloudflare Pages + D1 & Access, data otomatis tersinkron antar perangkat keluarga.'}
+                {cloudSession.cloudSyncAvailable
+                  ? `Terhubung sebagai ${activeMember?.name ?? 'Keluarga'} · Data otomatis sinkron ke semua HP keluarga.`
+                  : 'Fitur PIN Keluarga & Passkey Sidik Jari aktif otomatis pada URL live.'}
               </div>
             </div>
           </div>
           {cloudSession.cloudSyncAvailable && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => void syncFromCloud()}>
-              Sinkronkan Sekarang
+              Sinkronkan
             </button>
           )}
+        </div>
+
+        {cloudSession.cloudSyncAvailable && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!passkeySupported || passkeyBusy}
+                onClick={() => void handleRegisterPasskey()}
+              >
+                <Fingerprint size={16} weight="duotone" aria-hidden="true" />
+                {passkeyBusy
+                  ? 'Mendaftarkan...'
+                  : `Aktifkan Sidik Jari / Face ID (${activeMember?.name ?? 'Saya'})`}
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setPinError(null);
+                  setCurrentPin('');
+                  setNewPin('');
+                  setConfirmNewPin('');
+                  setPinModalOpen(true);
+                }}
+              >
+                <Key size={15} weight="duotone" aria-hidden="true" />
+                Ubah PIN Keluarga 6 Digit
+              </button>
+            </div>
+
+            {!passkeySupported && (
+              <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                Perangkat atau browser saat ini belum mendukung Passkey biometrik; login tetap bisa memakai PIN 6 digit.
+              </p>
+            )}
+
+            {/* Registered Passkeys List */}
+            {cloudSession.passkeys.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                  Perangkat Sidik Jari / Face ID Terdaftar ({cloudSession.passkeys.length})
+                </div>
+                <ul style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {cloudSession.passkeys.map((pk) => (
+                    <li
+                      key={pk.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        padding: '10px 12px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--bg-subtle)',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>{pk.deviceName}</div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                          Profil: {pk.memberName}
+                          {pk.lastUsedAt
+                            ? ` · Terakhir dipakai ${new Date(pk.lastUsedAt).toLocaleDateString('id-ID')}`
+                            : ' · Baru didaftarkan'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-danger-ghost btn-icon-sm"
+                        onClick={() => void handleDeletePasskey(pk.id)}
+                        aria-label={`Hapus passkey ${pk.deviceName}`}
+                      >
+                        <Trash size={15} aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Family Members Section */}
+      <section className="card">
+        <div className="card-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="kpi-icon-box" style={{ width: 34, height: 34 }}>
+              <UsersThree size={18} weight="duotone" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="card-title">Anggota Keluarga & Sumber Dana</h2>
+              <p className="card-description">
+                Kelola daftar anggota pemilik dompet dalam satu pembukuan keluarga bersama.
+              </p>
+            </div>
+          </div>
+          <button type="button" className="btn btn-primary btn-sm" onClick={openAddMember}>
+            <Plus size={14} weight="bold" aria-hidden="true" />
+            Tambah Anggota
+          </button>
         </div>
 
         <ul style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -285,7 +500,7 @@ export function SettingsPage() {
                     </span>
                   </div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                    {m.email ? m.email : m.isSharedPool ? 'Dana bersama seluruh anggota' : 'Email akses belum diisi'}
+                    {m.email ? m.email : m.isSharedPool ? 'Dana bersama seluruh anggota' : 'Profil sumber dana'}
                   </div>
                 </div>
               </div>
@@ -325,7 +540,6 @@ export function SettingsPage() {
         </div>
 
         <div className="form-grid">
-          {/* 3-State Color Scheme Control (Modern Web Guidance) */}
           <div className="field">
             <span className="field-label">Tema Warna</span>
             <span className="field-hint">
@@ -560,6 +774,96 @@ export function SettingsPage() {
         </div>
       </section>
 
+      {/* Change PIN Modal */}
+      <ModalDialog
+        open={pinModalOpen}
+        onClose={() => setPinModalOpen(false)}
+        title="Ubah PIN Keluarga 6 Digit"
+        size="sm"
+      >
+        <form onSubmit={(e) => void handleChangePin(e)} noValidate>
+          <div className="dialog-body form-grid">
+            <div className="field">
+              <label htmlFor="pin-curr" className="field-label">
+                PIN Saat Ini
+              </label>
+              <input
+                id="pin-curr"
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                className="input mono-num"
+                style={{ letterSpacing: '0.35em', textAlign: 'center', fontWeight: 700 }}
+                placeholder="••••••"
+                value={currentPin}
+                onChange={(e) => setCurrentPin(digitsOnly(e.target.value))}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="pin-new" className="field-label">
+                PIN Baru (6 Digit)
+              </label>
+              <input
+                id="pin-new"
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                className="input mono-num"
+                style={{ letterSpacing: '0.35em', textAlign: 'center', fontWeight: 700 }}
+                placeholder="••••••"
+                value={newPin}
+                onChange={(e) => setNewPin(digitsOnly(e.target.value))}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="pin-new-confirm" className="field-label">
+                Ulangi PIN Baru
+              </label>
+              <input
+                id="pin-new-confirm"
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                className="input mono-num"
+                style={{ letterSpacing: '0.35em', textAlign: 'center', fontWeight: 700 }}
+                placeholder="••••••"
+                value={confirmNewPin}
+                onChange={(e) => setConfirmNewPin(digitsOnly(e.target.value))}
+              />
+            </div>
+            {pinError && (
+              <div
+                role="alert"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 7,
+                  padding: '9px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--accent-rose-soft)',
+                  color: 'var(--accent-rose)',
+                  fontSize: '0.8rem',
+                }}
+              >
+                <WarningCircle size={15} weight="fill" aria-hidden="true" />
+                <span>{pinError}</span>
+              </div>
+            )}
+          </div>
+          <div className="dialog-footer">
+            <button type="button" className="btn btn-secondary" onClick={() => setPinModalOpen(false)}>
+              Batal
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={pinBusy}>
+              {pinBusy ? 'Menyimpan...' : 'Simpan PIN Baru'}
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
       {/* Add / Edit Family Member Modal */}
       <ModalDialog
         open={memberModalOpen}
@@ -605,11 +909,8 @@ export function SettingsPage() {
 
             <div className="field">
               <label htmlFor="mem-email" className="field-label">
-                Email Akses <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(opsional)</span>
+                Email <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(opsional)</span>
               </label>
-              <span className="field-hint">
-                Samakan dengan email yang terdaftar di Cloudflare Access untuk identifikasi otomatis.
-              </span>
               <input
                 id="mem-email"
                 type="email"

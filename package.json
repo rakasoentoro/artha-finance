@@ -11,8 +11,10 @@
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
+    "@simplewebauthn/server": "^14.2.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "webauthn-polyfills": "^0.1.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

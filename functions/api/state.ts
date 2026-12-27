@@ -1,21 +1,4 @@
-interface D1DatabaseLike {
-  prepare(query: string): {
-    bind(...values: unknown[]): {
-      first<T = unknown>(): Promise<T | null>;
-      run(): Promise<{ meta?: { changes?: number } }>;
-    };
-  };
-}
-
-interface Env {
-  DB?: D1DatabaseLike;
-  ALLOWED_EMAILS?: string;
-}
-
-interface PagesContext {
-  request: Request;
-  env: Env;
-}
+import { jsonResponse, verifySession, type PagesContext } from '../lib/auth';
 
 interface LedgerRow {
   id: string;
@@ -26,53 +9,9 @@ interface LedgerRow {
 }
 
 const LEDGER_ID = 'family-primary';
-const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024; // 2 MiB safety cap
-const DEFAULT_ALLOWED_EMAILS = ['sweetylatte91@gmail.com', 'rakasoentoro@gmail.com'];
+const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-    },
-  });
-}
-
-function verifyFamilyAccess(context: PagesContext): { ok: true; email: string } | { ok: false; response: Response } {
-  const emailHeader = context.request.headers.get('Cf-Access-Authenticated-User-Email');
-  const jwtHeader = context.request.headers.get('Cf-Access-Jwt-Assertion');
-  const email = emailHeader ? emailHeader.trim().toLowerCase() : null;
-
-  if (!email || !jwtHeader) {
-    return {
-      ok: false,
-      response: jsonResponse(
-        { error: 'Akses ditolak: autentikasi Cloudflare Access diperlukan.' },
-        401
-      ),
-    };
-  }
-
-  const allowedList = (context.env?.ALLOWED_EMAILS ?? DEFAULT_ALLOWED_EMAILS.join(','))
-    .split(',')
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-
-  if (!allowedList.includes(email)) {
-    return {
-      ok: false,
-      response: jsonResponse(
-        { error: 'Akses ditolak: email tidak terdaftar dalam daftar keluarga.' },
-        403
-      ),
-    };
-  }
-
-  return { ok: true, email };
-}
-
-async function ensureTable(db: D1DatabaseLike): Promise<void> {
+async function ensureLedgerTable(db: NonNullable<PagesContext['env']['DB']>): Promise<void> {
   await db
     .prepare(
       `CREATE TABLE IF NOT EXISTS family_ledger (
@@ -93,11 +32,13 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
     return jsonResponse({ cloudSyncAvailable: false, error: 'D1 database binding not configured' }, 503);
   }
 
-  const authCheck = verifyFamilyAccess(context);
-  if (!authCheck.ok) return authCheck.response;
+  const sessionRes = await verifySession(context.request, db);
+  if (!sessionRes.valid) {
+    return jsonResponse({ error: 'Sesi tidak valid. Silakan masuk dengan PIN atau Sidik Jari.' }, 401);
+  }
 
   try {
-    await ensureTable(db);
+    await ensureLedgerTable(db);
     const row = await db
       .prepare('SELECT id, state_json, version, updated_by, updated_at FROM family_ledger WHERE id = ?')
       .bind(LEDGER_ID)
@@ -124,10 +65,7 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
     });
   } catch (err) {
     return jsonResponse(
-      {
-        cloudSyncAvailable: true,
-        error: err instanceof Error ? err.message : 'Failed to load family ledger',
-      },
+      { error: err instanceof Error ? err.message : 'Failed to load family ledger' },
       500
     );
   }
@@ -139,8 +77,10 @@ export const onRequestPut = async (context: PagesContext): Promise<Response> => 
     return jsonResponse({ cloudSyncAvailable: false, error: 'D1 database binding not configured' }, 503);
   }
 
-  const authCheck = verifyFamilyAccess(context);
-  if (!authCheck.ok) return authCheck.response;
+  const sessionRes = await verifySession(context.request, db);
+  if (!sessionRes.valid) {
+    return jsonResponse({ error: 'Sesi tidak valid. Silakan masuk terlebih dahulu.' }, 401);
+  }
 
   try {
     const rawText = await context.request.text();
@@ -165,9 +105,9 @@ export const onRequestPut = async (context: PagesContext): Promise<Response> => 
       return jsonResponse({ error: 'Invalid family ledger payload' }, 400);
     }
 
-    await ensureTable(db);
+    await ensureLedgerTable(db);
 
-    const actorEmail = authCheck.email;
+    const actor = sessionRes.session.memberName || 'Anggota Keluarga';
     const nowIso = new Date().toISOString();
     const stateJson = JSON.stringify(parsed.state);
 
@@ -181,15 +121,10 @@ export const onRequestPut = async (context: PagesContext): Promise<Response> => 
         .prepare(
           'INSERT INTO family_ledger (id, state_json, version, updated_by, updated_at) VALUES (?, ?, 1, ?, ?)'
         )
-        .bind(LEDGER_ID, stateJson, actorEmail, nowIso)
+        .bind(LEDGER_ID, stateJson, actor, nowIso)
         .run();
 
-      return jsonResponse({
-        ok: true,
-        version: 1,
-        updatedBy: actorEmail,
-        updatedAt: nowIso,
-      });
+      return jsonResponse({ ok: true, version: 1, updatedBy: actor, updatedAt: nowIso });
     }
 
     const nextVersion = existing.version + 1;
@@ -197,15 +132,10 @@ export const onRequestPut = async (context: PagesContext): Promise<Response> => 
       .prepare(
         'UPDATE family_ledger SET state_json = ?, version = ?, updated_by = ?, updated_at = ? WHERE id = ?'
       )
-      .bind(stateJson, nextVersion, actorEmail, nowIso, LEDGER_ID)
+      .bind(stateJson, nextVersion, actor, nowIso, LEDGER_ID)
       .run();
 
-    return jsonResponse({
-      ok: true,
-      version: nextVersion,
-      updatedBy: actorEmail,
-      updatedAt: nowIso,
-    });
+    return jsonResponse({ ok: true, version: nextVersion, updatedBy: actor, updatedAt: nowIso });
   } catch (err) {
     return jsonResponse(
       { error: err instanceof Error ? err.message : 'Failed to save family ledger' },

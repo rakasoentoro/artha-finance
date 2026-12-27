@@ -5,12 +5,13 @@ import {
   CloudCheck,
   Eye,
   EyeSlash,
+  Fingerprint,
   GearSix,
   List,
-  LockKey,
   Plus,
   Receipt,
   Repeat,
+  SignOut,
   SquaresFour,
   Target,
   Wallet,
@@ -19,6 +20,7 @@ import {
 import { FinanceProvider, useFinance } from './context/FinanceContext';
 import type { NavSection, Transaction, TransactionType } from './types/finance';
 import { daysUntil, formatCurrency, getAccountBalance } from './utils/format';
+import { detectPasskeySupport, registerDevicePasskey } from './utils/passkey';
 import { OverviewPage } from './pages/OverviewPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { AccountsPage } from './pages/AccountsPage';
@@ -29,6 +31,7 @@ import { AnalyticsPage } from './pages/AnalyticsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TransactionModal } from './components/TransactionModal';
 import { ToastContainer } from './components/ToastContainer';
+import { FamilyAuthGate } from './components/FamilyAuthGate';
 
 interface NavMeta {
   id: NavSection;
@@ -106,7 +109,15 @@ function getGreetingID(): string {
 }
 
 function ArthaWorkspace() {
-  const { state, cloudSession, togglePrivacyMode, updateSettings } = useFinance();
+  const {
+    state,
+    cloudSession,
+    syncFromCloud,
+    logoutCloudSession,
+    togglePrivacyMode,
+    updateSettings,
+    pushToast,
+  } = useFinance();
   const [activeNav, setActiveNav] = useState<NavSection>('overview');
   const [txCategoryPreset, setTxCategoryPreset] = useState<string>('all');
   const [txModalOpen, setTxModalOpen] = useState(false);
@@ -114,8 +125,27 @@ function ArthaWorkspace() {
   const [txModalAccount, setTxModalAccount] = useState<string | undefined>(undefined);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [passkeyPromoVisible, setPasskeyPromoVisible] = useState(false);
+  const [passkeyPromoBusy, setPasskeyPromoBusy] = useState(false);
 
   const drawerRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    void detectPasskeySupport().then((res) => {
+      if (active && res.platformAvailable) {
+        try {
+          const dismissed = sessionStorage.getItem('artha-passkey-promo-dismissed') === '1';
+          if (!dismissed) setPasskeyPromoVisible(true);
+        } catch {
+          setPasskeyPromoVisible(true);
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const activeMember = useMemo(
     () => state.members.find((m) => m.id === state.settings.activeMemberId) ?? state.members[0],
@@ -343,61 +373,46 @@ function ArthaWorkspace() {
 
   if (cloudSession.cloudSyncAvailable && !cloudSession.authorized) {
     return (
-      <main
-        style={{
-          minHeight: '100dvh',
-          display: 'grid',
-          placeItems: 'center',
-          padding: 'var(--space-6)',
-        }}
-      >
-        <section
-          className="card"
-          style={{
-            maxWidth: 440,
-            width: '100%',
-            textAlign: 'center',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 'var(--space-4)',
-            padding: 'var(--space-8)',
-          }}
-        >
-          <div
-            style={{
-              width: 56,
-              height: 56,
-              borderRadius: 'var(--radius-lg)',
-              background: 'var(--bg-subtle)',
-              color: 'var(--text-primary)',
-              display: 'grid',
-              placeItems: 'center',
-            }}
-          >
-            <LockKey size={28} weight="duotone" aria-hidden="true" />
-          </div>
-          <div>
-            <h1 style={{ fontSize: '1.25rem', fontWeight: 800, letterSpacing: '-0.025em' }}>
-              Akses Khusus Keluarga
-            </h1>
-            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginTop: 8, lineHeight: 1.6 }}>
-              {cloudSession.authenticated
-                ? 'Email Anda tidak terdaftar dalam daftar akses keluarga Artha.'
-                : 'Halaman ini terkunci untuk anggota keluarga terdaftar. Silakan masuk melalui verifikasi OTP Cloudflare Access.'}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => window.location.reload()}
-          >
-            Muat Ulang & Verifikasi
-          </button>
-        </section>
-      </main>
+      <FamilyAuthGate
+        pinConfigured={cloudSession.pinConfigured}
+        hasPasskeys={cloudSession.hasPasskeys}
+        onAuthenticated={syncFromCloud}
+      />
     );
   }
+
+  const showPasskeyBanner =
+    cloudSession.cloudSyncAvailable &&
+    cloudSession.authorized &&
+    !cloudSession.hasPasskeys &&
+    passkeyPromoVisible;
+
+  const handleQuickEnablePasskey = async () => {
+    if (!activeMember) return;
+    setPasskeyPromoBusy(true);
+    try {
+      const res = await registerDevicePasskey({
+        memberId: activeMember.id,
+        memberName: activeMember.name,
+        promotion: true,
+      });
+      if (!res.ok) {
+        if (!res.cancelled) {
+          pushToast({ title: 'Belum berhasil mengaktifkan Sidik Jari', description: res.error, variant: 'error' });
+        }
+        return;
+      }
+      setPasskeyPromoVisible(false);
+      await syncFromCloud();
+      pushToast({
+        title: 'Sidik Jari / Face ID aktif!',
+        description: 'Lain kali Anda cukup 1 sentuhan jari untuk masuk.',
+        variant: 'success',
+      });
+    } finally {
+      setPasskeyPromoBusy(false);
+    }
+  };
 
   return (
     <div className="app-shell">
@@ -468,6 +483,18 @@ function ArthaWorkspace() {
               )}
             </button>
 
+            {cloudSession.cloudSyncAvailable && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-icon"
+                onClick={() => void logoutCloudSession()}
+                aria-label="Keluar dari perangkat ini"
+                title="Keluar (kunci aplikasi)"
+              >
+                <SignOut size={18} weight="duotone" aria-hidden="true" />
+              </button>
+            )}
+
             <button
               type="button"
               id="global-add-tx-btn"
@@ -481,6 +508,62 @@ function ArthaWorkspace() {
         </header>
 
         <main className="content-container">
+          {showPasskeyBanner && (
+            <div
+              className="card"
+              style={{
+                padding: '14px 18px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                background: 'var(--bg-surface)',
+                borderColor: 'var(--border-strong)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 200, flex: '1 1 260px' }}>
+                <div
+                  className="kpi-icon-box"
+                  style={{ background: 'var(--accent-emerald-soft)', color: 'var(--accent-emerald)' }}
+                >
+                  <Fingerprint size={20} weight="duotone" aria-hidden="true" />
+                </div>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
+                    Aktifkan Masuk 1 Sentuhan (Sidik Jari / Face ID)
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                    Buka Artha lebih cepat di perangkat ini tanpa mengetik PIN lagi.
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-emerald btn-sm"
+                  disabled={passkeyPromoBusy}
+                  onClick={() => void handleQuickEnablePasskey()}
+                >
+                  {passkeyPromoBusy ? 'Mendaftarkan...' : 'Aktifkan Sekarang'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    setPasskeyPromoVisible(false);
+                    try {
+                      sessionStorage.setItem('artha-passkey-promo-dismissed', '1');
+                    } catch {
+                      // Ignore
+                    }
+                  }}
+                >
+                  Nanti
+                </button>
+              </div>
+            </div>
+          )}
           {activeNav === 'overview' && (
             <OverviewPage
               onNavigate={handleNavigate}

@@ -1,5 +1,4 @@
--- Artha Shared Family Finance Database (Cloudflare D1)
--- Stores the unified family ledger state with optimistic version tracking.
+-- Artha Shared Family Finance & Passkey Auth Schema (Cloudflare D1)
 
 CREATE TABLE IF NOT EXISTS family_ledger (
   id TEXT PRIMARY KEY,
@@ -7,4 +6,43 @@ CREATE TABLE IF NOT EXISTS family_ledger (
   version INTEGER NOT NULL DEFAULT 1,
   updated_by TEXT,
   updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS family_auth_config (
+  id TEXT PRIMARY KEY,
+  pin_hash TEXT,
+  pin_salt TEXT,
+  session_secret TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_challenges (
+  challenge TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  member_id TEXT,
+  member_name TEXT,
+  expected_uv TEXT NOT NULL DEFAULT 'preferred',
+  expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS passkey_credentials (
+  id TEXT PRIMARY KEY,
+  member_id TEXT NOT NULL,
+  member_name TEXT NOT NULL,
+  credential_public_key TEXT NOT NULL,
+  credential_type TEXT NOT NULL DEFAULT 'public-key',
+  credential_device_type TEXT NOT NULL DEFAULT 'multiDevice',
+  credential_backed_up INTEGER NOT NULL DEFAULT 0,
+  aaguid TEXT NOT NULL DEFAULT '',
+  device_name TEXT NOT NULL,
+  transports TEXT NOT NULL DEFAULT '[]',
+  counter INTEGER NOT NULL DEFAULT 0,
+  registered_at INTEGER NOT NULL,
+  last_used_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+  ip_key TEXT PRIMARY KEY,
+  failed_count INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER NOT NULL DEFAULT 0
 );
