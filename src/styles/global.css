@@ -1340,7 +1340,7 @@ dialog.mobile-drawer::backdrop {
 }
 
 /* ==========================================================================
-   Editorial Monochrome Auth Screen (Pinterest Ref 2)
+   Auth Screen — Deep Petrol-Charcoal & Slate-Teal Hero Palette
    ========================================================================== */
 
 .auth-editorial-shell {
@@ -1348,49 +1348,86 @@ dialog.mobile-drawer::backdrop {
   display: grid;
   place-items: center;
   padding: 20px 16px;
-  background: radial-gradient(circle at 20% 10%, #ECEFF1 0%, #DFE4E7 100%);
-  color: #14191D;
+  background:
+    radial-gradient(circle at 18% 8%, rgba(63, 111, 125, 0.42) 0%, transparent 48%),
+    radial-gradient(circle at 86% 92%, rgba(41, 78, 89, 0.34) 0%, transparent 46%),
+    #0C181C;
+  color: #F2F5F6;
 }
 
 .auth-editorial-card {
   width: 100%;
-  max-width: 416px;
-  background: #FFFFFF;
-  color: #14191D;
+  max-width: 424px;
+  background: #132329;
+  color: #F2F5F6;
   border-radius: 28px;
-  padding: 22px 24px 28px;
-  box-shadow: 0 22px 54px rgba(12, 24, 28, 0.14), 0 4px 14px rgba(12, 24, 28, 0.06);
+  padding: 14px 14px 26px;
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.56), 0 4px 18px rgba(0, 0, 0, 0.3);
   display: flex;
   flex-direction: column;
   gap: 18px;
-  border: 1px solid rgba(20, 25, 29, 0.06);
+  border: 1px solid #233C45;
+  overflow: hidden;
+}
+
+.auth-hero-band {
+  position: relative;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #3F6F7D 0%, #294E59 100%);
+  color: #FFFFFF;
+  padding: 16px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.auth-hero-band::after {
+  content: '';
+  position: absolute;
+  inset: auto -36px -54px auto;
+  width: 180px;
+  height: 180px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.auth-body-inner {
+  padding: 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
 .auth-editorial-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  position: relative;
+  z-index: 1;
 }
 
 .auth-editorial-card .field-label {
-  color: #1E252B;
+  color: #DCE6EA;
 }
 
 .auth-editorial-card .input {
-  background: #F7F8F9;
-  color: #14191D;
-  border: 1.5px solid #D9DFE3;
+  background: #1B2E35;
+  color: #F2F5F6;
+  border: 1.5px solid #2A434D;
   border-radius: 12px;
 }
 
 .auth-editorial-card .input::placeholder {
-  color: #8E98A0;
+  color: #7C959E;
 }
 
 .auth-editorial-card .input:focus {
-  background: #FFFFFF;
-  border-color: #14191D;
-  box-shadow: 0 0 0 3px rgba(20, 25, 29, 0.08);
+  background: #1E343C;
+  border-color: #5C99AA;
+  box-shadow: 0 0 0 3px rgba(63, 111, 125, 0.28);
 }
 
 .auth-pill-cta {
@@ -1398,7 +1435,7 @@ dialog.mobile-drawer::backdrop {
   min-height: 50px;
   border-radius: 9999px;
   border: none;
-  background: #14191D;
+  background: linear-gradient(135deg, #3F6F7D 0%, #2B525E 100%);
   color: #FFFFFF;
   font-size: 0.95rem;
   font-weight: 700;
@@ -1407,11 +1444,12 @@ dialog.mobile-drawer::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+  box-shadow: 0 8px 20px rgba(12, 24, 28, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: transform var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out);
 }
 
 .auth-pill-cta:hover:not(:disabled) {
-  background: #232B32;
+  filter: brightness(1.08);
 }
 
 .auth-pill-cta:active:not(:disabled) {
@@ -1422,8 +1460,8 @@ dialog.mobile-drawer::backdrop {
   width: 36px;
   height: 36px;
   border-radius: 9999px;
-  background: #FFFFFF;
-  color: #14191D;
+  background: #DDD6CE;
+  color: #0C181C;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -1433,9 +1471,9 @@ dialog.mobile-drawer::backdrop {
   width: 100%;
   min-height: 46px;
   border-radius: 9999px;
-  border: 1.5px solid #D5DCE0;
-  background: #FFFFFF;
-  color: #1F2933;
+  border: 1.5px solid #2C4650;
+  background: #1B2E35;
+  color: #F2F5F6;
   font-size: 0.88rem;
   font-weight: 600;
   display: flex;
@@ -1447,8 +1485,8 @@ dialog.mobile-drawer::backdrop {
 }
 
 .auth-google-btn:hover:not(:disabled) {
-  background: #F4F6F8;
-  border-color: #B4C0C7;
+  background: #233B44;
+  border-color: #467887;
 }
 
 .auth-dots {
@@ -1456,6 +1494,8 @@ dialog.mobile-drawer::backdrop {
   align-items: center;
   justify-content: center;
   gap: 7px;
+  position: relative;
+  z-index: 1;
 }
 
 .auth-dot {
@@ -1464,18 +1504,41 @@ dialog.mobile-drawer::backdrop {
   border-radius: 9999px;
   border: none;
   padding: 0;
-  background: #CFD5D9;
+  background: rgba(255, 255, 255, 0.35);
   transition: width 180ms ease, background-color 180ms ease;
 }
 
 .auth-dot.active {
   width: 22px;
-  background: #14191D;
+  background: #DDD6CE;
+}
+
+.auth-error-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(248, 113, 113, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  color: #FCA5A5;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.auth-info-hint {
+  font-size: 0.75rem;
+  color: #C7D7DC;
+  background: #1B2E35;
+  border: 1px solid #2C4650;
+  border-radius: 12px;
+  padding: 10px 12px;
+  line-height: 1.5;
 }
 
 .pw-rules-box {
-  background: #F7F8F9;
-  border: 1px solid #E2E7EA;
+  background: #182B32;
+  border: 1px solid #29424B;
   border-radius: 12px;
   padding: 10px 12px;
   display: flex;
@@ -1492,7 +1555,7 @@ dialog.mobile-drawer::backdrop {
 
 .pw-strength-seg {
   border-radius: 99px;
-  background: #DDE3E7;
+  background: #2B444E;
   transition: background-color 180ms ease;
 }
 
@@ -1507,11 +1570,11 @@ dialog.mobile-drawer::backdrop {
   display: flex;
   align-items: center;
   gap: 5px;
-  color: #6B7780;
+  color: #8BA3AC;
 }
 
 .pw-rule-item.met {
-  color: #059669;
+  color: #34D399;
   font-weight: 600;
 }
 

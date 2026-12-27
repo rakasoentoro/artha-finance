@@ -1,51 +1,51 @@
 export function WelcomeAuthArt({ slide = 0 }: { slide?: number }) {
   if (slide === 1) {
     return (
-      <svg viewBox="0 0 220 150" width="210" height="143" fill="none" aria-hidden="true">
-        <circle cx="110" cy="76" r="56" fill="#F1F3F5" />
-        <ellipse cx="110" cy="82" rx="82" ry="22" transform="rotate(-14 110 82)" stroke="#1A1F24" strokeWidth="1.8" strokeDasharray="5 4" />
-        <rect x="64" y="48" width="92" height="58" rx="12" fill="#FFFFFF" stroke="#1A1F24" strokeWidth="2.4" />
-        <rect x="76" y="64" width="20" height="14" rx="3" fill="#1A1F24" />
-        <path d="M76 91h40M124 91h18" stroke="#1A1F24" strokeWidth="2.2" strokeLinecap="round" />
-        <circle cx="152" cy="48" r="14" fill="#1A1F24" />
-        <path d="M147 48l3.5 3.5 6.5-7" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M42 42l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#1A1F24" />
-        <path d="M178 106l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z" fill="#9AA0A6" />
+      <svg viewBox="0 0 220 142" width="196" height="126" fill="none" aria-hidden="true">
+        <circle cx="110" cy="72" r="52" fill="rgba(12, 24, 28, 0.24)" />
+        <ellipse cx="110" cy="78" rx="80" ry="20" transform="rotate(-14 110 78)" stroke="rgba(221, 214, 206, 0.55)" strokeWidth="1.8" strokeDasharray="5 4" />
+        <rect x="64" y="44" width="92" height="56" rx="12" fill="#132329" stroke="#DDD6CE" strokeWidth="2.2" />
+        <rect x="76" y="59" width="20" height="14" rx="3" fill="#F4BE4F" />
+        <path d="M76 86h40M124 86h18" stroke="#DDD6CE" strokeWidth="2.2" strokeLinecap="round" />
+        <circle cx="152" cy="44" r="14" fill="#DDD6CE" />
+        <path d="M147 44l3.5 3.5 6.5-7" stroke="#0C181C" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M42 38l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#DDD6CE" />
+        <path d="M178 102l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z" fill="rgba(255,255,255,0.65)" />
       </svg>
     );
   }
   if (slide === 2) {
     return (
-      <svg viewBox="0 0 220 150" width="210" height="143" fill="none" aria-hidden="true">
-        <circle cx="110" cy="75" r="54" fill="#F1F3F5" />
-        <path d="M70 112V36h80v76l-8-6-8 6-8-6-8 6-8-6-8 6-8-6-8 6-8-6-8 6z" fill="#FFFFFF" stroke="#1A1F24" strokeWidth="2.4" strokeLinejoin="round" />
-        <line x1="86" y1="56" x2="134" y2="56" stroke="#1A1F24" strokeWidth="2.5" strokeLinecap="round" />
-        <line x1="86" y1="70" x2="122" y2="70" stroke="#9AA0A6" strokeWidth="2.2" strokeLinecap="round" />
-        <line x1="86" y1="84" x2="134" y2="84" stroke="#9AA0A6" strokeWidth="2.2" strokeLinecap="round" />
-        <rect x="46" y="62" width="128" height="3" rx="1.5" fill="#1A1F24" />
-        <circle cx="166" cy="40" r="10" fill="#1A1F24" />
-        <path d="M162 40h8M166 36v8" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" />
-        <path d="M44 106l2 4 4 2-4 2-2 4-2-4-4-2 4-2z" fill="#1A1F24" />
+      <svg viewBox="0 0 220 142" width="196" height="126" fill="none" aria-hidden="true">
+        <circle cx="110" cy="71" r="50" fill="rgba(12, 24, 28, 0.24)" />
+        <path d="M70 108V34h80v74l-8-6-8 6-8-6-8 6-8-6-8 6-8-6-8 6-8-6-8 6z" fill="#DDD6CE" stroke="#0C181C" strokeWidth="2.2" strokeLinejoin="round" />
+        <line x1="86" y1="53" x2="134" y2="53" stroke="#0C181C" strokeWidth="2.4" strokeLinecap="round" />
+        <line x1="86" y1="67" x2="122" y2="67" stroke="#43565E" strokeWidth="2.2" strokeLinecap="round" />
+        <line x1="86" y1="81" x2="134" y2="81" stroke="#43565E" strokeWidth="2.2" strokeLinecap="round" />
+        <rect x="46" y="60" width="128" height="3" rx="1.5" fill="#F4BE4F" />
+        <circle cx="166" cy="38" r="10" fill="#0C181C" stroke="#DDD6CE" strokeWidth="1.6" />
+        <path d="M162 38h8M166 34v8" stroke="#DDD6CE" strokeWidth="2" strokeLinecap="round" />
+        <path d="M44 102l2 4 4 2-4 2-2 4-2-4-4-2 4-2z" fill="#DDD6CE" />
       </svg>
     );
   }
   return (
-    <svg viewBox="0 0 220 150" width="210" height="143" fill="none" aria-hidden="true">
-      <circle cx="110" cy="76" r="54" fill="#F1F3F5" />
-      <circle cx="62" cy="54" r="14" fill="#E5E7EB" />
-      <ellipse cx="110" cy="84" rx="80" ry="20" transform="rotate(-12 110 84)" stroke="#9AA0A6" strokeWidth="2" />
-      {/* Sketchy monochrome couple / family finance harmony */}
-      <circle cx="96" cy="58" r="14" fill="#FFFFFF" stroke="#1A1F24" strokeWidth="2.4" />
-      <path d="M76 108c0-18 8-30 20-30s20 12 20 30" fill="#1A1F24" />
-      <circle cx="128" cy="62" r="12" fill="#FFFFFF" stroke="#1A1F24" strokeWidth="2.4" />
-      <path d="M112 108c0-16 6-26 16-26s16 10 16 26" fill="#FFFFFF" stroke="#1A1F24" strokeWidth="2.4" />
-      <path d="M90 56c3-3 9-3 12 0" stroke="#1A1F24" strokeWidth="1.8" strokeLinecap="round" />
-      <circle cx="158" cy="48" r="11" fill="#1A1F24" />
-      <text x="158" y="52" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontWeight="800" fontFamily="system-ui, sans-serif">
+    <svg viewBox="0 0 220 142" width="196" height="126" fill="none" aria-hidden="true">
+      <circle cx="110" cy="72" r="50" fill="rgba(12, 24, 28, 0.24)" />
+      <circle cx="62" cy="50" r="13" fill="rgba(221, 214, 206, 0.22)" />
+      <ellipse cx="110" cy="80" rx="78" ry="19" transform="rotate(-12 110 80)" stroke="rgba(221, 214, 206, 0.55)" strokeWidth="2" />
+      {/* Sketchy family finance harmony in hero slate-teal & warm stone */}
+      <circle cx="96" cy="54" r="13.5" fill="#DDD6CE" stroke="#0C181C" strokeWidth="2.2" />
+      <path d="M76 104c0-18 8-30 20-30s20 12 20 30" fill="#0C181C" stroke="#DDD6CE" strokeWidth="1.6" />
+      <circle cx="128" cy="58" r="12" fill="#FFFFFF" stroke="#0C181C" strokeWidth="2.2" />
+      <path d="M112 104c0-16 6-26 16-26s16 10 16 26" fill="#DDD6CE" stroke="#0C181C" strokeWidth="2.2" />
+      <path d="M90 52c3-3 9-3 12 0" stroke="#0C181C" strokeWidth="1.8" strokeLinecap="round" />
+      <circle cx="158" cy="44" r="11.5" fill="#F4BE4F" stroke="#0C181C" strokeWidth="1.8" />
+      <text x="158" y="48" textAnchor="middle" fill="#0C181C" fontSize="10.5" fontWeight="800" fontFamily="system-ui, sans-serif">
         Rp
       </text>
-      <path d="M48 92l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#1A1F24" />
-      <path d="M174 88l1.6 3.5 3.5 1.6-3.5 1.6-1.6 3.5-1.6-3.5-3.5-1.6 3.5-1.6z" fill="#9AA0A6" />
+      <path d="M48 88l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#DDD6CE" />
+      <path d="M174 84l1.6 3.5 3.5 1.6-3.5 1.6-1.6 3.5-1.6-3.5-3.5-1.6 3.5-1.6z" fill="rgba(255,255,255,0.7)" />
     </svg>
   );
 }
