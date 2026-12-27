@@ -24,9 +24,14 @@ function TransactionFormBody({
   const { state, addTransaction, updateTransaction } = useFinance();
 
   const initialType: TransactionType = editing ? editing.type : defaultType;
+  const activeMemberAcc = state.accounts.find((a) => a.ownerMemberId === state.settings.activeMemberId);
   const initialAccount = editing
     ? editing.accountId
-    : defaultAccountId || state.accounts[0]?.id || '';
+    : defaultAccountId || activeMemberAcc?.id || state.accounts[0]?.id || '';
+  const initialAccObj = state.accounts.find((a) => a.id === initialAccount);
+  const initialMember = editing
+    ? (editing.memberId ?? initialAccObj?.ownerMemberId ?? state.settings.activeMemberId)
+    : (initialAccObj?.ownerMemberId ?? state.settings.activeMemberId ?? state.members[0]?.id ?? '');
   const initialToAccount = editing
     ? (editing.toAccountId ?? state.accounts.find((a) => a.id !== initialAccount)?.id ?? initialAccount)
     : (state.accounts.find((a) => a.id !== initialAccount)?.id ?? initialAccount);
@@ -44,8 +49,11 @@ function TransactionFormBody({
   const [categoryId, setCategoryId] = useState(initialCategory);
   const [accountId, setAccountId] = useState(initialAccount);
   const [toAccountId, setToAccountId] = useState(initialToAccount);
+  const [memberId, setMemberId] = useState(initialMember);
   const [notes, setNotes] = useState(editing?.notes ?? '');
   const [submitted, setSubmitted] = useState(false);
+
+  const memberNameMap = new Map(state.members.map((m) => [m.id, m.name]));
 
   const availableCategories = state.categories.filter((c) =>
     type === 'income' ? c.type === 'income' : c.type === 'expense'
@@ -56,6 +64,14 @@ function TransactionFormBody({
     if (nextType !== 'transfer') {
       const matchingCat = state.categories.find((c) => c.type === nextType);
       if (matchingCat) setCategoryId(matchingCat.id);
+    }
+  };
+
+  const handleAccountChange = (nextAccId: string) => {
+    setAccountId(nextAccId);
+    const acc = state.accounts.find((a) => a.id === nextAccId);
+    if (acc?.ownerMemberId) {
+      setMemberId(acc.ownerMemberId);
     }
   };
 
@@ -84,6 +100,7 @@ function TransactionFormBody({
       categoryId: type === 'transfer' ? 'cat-saving-alloc' : categoryId,
       accountId,
       toAccountId: type === 'transfer' ? toAccountId : undefined,
+      memberId: memberId || undefined,
       notes: notes.trim() || undefined,
     };
 
@@ -190,7 +207,7 @@ function TransactionFormBody({
               type="text"
               required
               className="input"
-              placeholder={type === 'transfer' ? 'Pindah dana ke investasi' : 'Makan siang / Gaji / Tagihan'}
+              placeholder={type === 'transfer' ? 'Setor ke kas bersama keluarga' : 'Belanja dapur / Gaji / Tagihan'}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               aria-describedby={descInvalid ? 'tx-desc-err' : undefined}
@@ -228,11 +245,11 @@ function TransactionFormBody({
                 id="tx-acc-from"
                 className="select"
                 value={accountId}
-                onChange={(e) => setAccountId(e.target.value)}
+                onChange={(e) => handleAccountChange(e.target.value)}
               >
                 {state.accounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name}
+                    {a.name} ({memberNameMap.get(a.ownerMemberId) ?? 'Keluarga'})
                   </option>
                 ))}
               </select>
@@ -251,7 +268,7 @@ function TransactionFormBody({
               >
                 {state.accounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name}
+                    {a.name} ({memberNameMap.get(a.ownerMemberId) ?? 'Keluarga'})
                   </option>
                 ))}
               </select>
@@ -283,17 +300,17 @@ function TransactionFormBody({
 
             <div className="field">
               <label htmlFor="tx-account" className="field-label">
-                Dompet / Rekening
+                Dompet / Sumber Dana
               </label>
               <select
                 id="tx-account"
                 className="select"
                 value={accountId}
-                onChange={(e) => setAccountId(e.target.value)}
+                onChange={(e) => handleAccountChange(e.target.value)}
               >
                 {state.accounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name}
+                    {a.name} ({memberNameMap.get(a.ownerMemberId) ?? 'Keluarga'})
                   </option>
                 ))}
               </select>
@@ -301,8 +318,26 @@ function TransactionFormBody({
           </div>
         )}
 
-        {/* Merchant & Notes */}
+        {/* Member Attribution & Merchant */}
         <div className="form-row-2">
+          <div className="field">
+            <label htmlFor="tx-member" className="field-label">
+              {type === 'income' ? 'Pemasukan Dari Anggota' : 'Anggota / Sumber Dana'}
+            </label>
+            <select
+              id="tx-member"
+              className="select"
+              value={memberId}
+              onChange={(e) => setMemberId(e.target.value)}
+            >
+              {state.members.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({m.roleLabel})
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="field">
             <label htmlFor="tx-merchant" className="field-label">
               Merchant / Sumber <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(opsional)</span>
@@ -311,25 +346,26 @@ function TransactionFormBody({
               id="tx-merchant"
               type="text"
               className="input"
-              placeholder="Tokopedia, Fore Coffee, dll."
+              placeholder="Tokopedia, Superindo, dll."
               value={merchant}
               onChange={(e) => setMerchant(e.target.value)}
             />
           </div>
+        </div>
 
-          <div className="field">
-            <label htmlFor="tx-notes" className="field-label">
-              Catatan <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(opsional)</span>
-            </label>
-            <input
-              id="tx-notes"
-              type="text"
-              className="input"
-              placeholder="Catatan singkat tambahan..."
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-          </div>
+        {/* Notes */}
+        <div className="field">
+          <label htmlFor="tx-notes" className="field-label">
+            Catatan <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(opsional)</span>
+          </label>
+          <input
+            id="tx-notes"
+            type="text"
+            className="input"
+            placeholder="Catatan singkat tambahan..."
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+          />
         </div>
       </div>
 
@@ -356,7 +392,7 @@ export function TransactionModal({
     <ModalDialog
       open={open}
       onClose={onClose}
-      title={editing ? 'Edit Transaksi' : 'Catat Transaksi Baru'}
+      title={editing ? 'Edit Transaksi' : 'Catat Transaksi Keluarga'}
     >
       <TransactionFormBody
         key={`${editing?.id ?? 'new'}-${defaultType}-${defaultAccountId ?? ''}`}

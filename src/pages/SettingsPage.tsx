@@ -1,25 +1,37 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowCounterClockwise,
+  CloudCheck,
   Desktop,
   DownloadSimple,
   EyeSlash,
   Moon,
+  PencilSimple,
   Plus,
+  ShieldCheck,
   Sun,
   Trash,
   UploadSimple,
+  UsersThree,
   WarningCircle,
 } from '@phosphor-icons/react';
 import { useFinance } from '../context/FinanceContext';
-import type { ColorSchemePreference, CurrencyCode, FinanceState } from '../types/finance';
+import type { ColorSchemePreference, CurrencyCode, FamilyMember, FinanceState } from '../types/finance';
 import { downloadFile, exportTransactionsToCSV, getTodayYMD } from '../utils/format';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ModalDialog } from '../components/ModalDialog';
+
+const MEMBER_COLORS = ['#2563EB', '#0D9488', '#059669', '#D97706', '#E11D48', '#0284C7'];
 
 export function SettingsPage() {
   const {
     state,
+    cloudSession,
+    syncFromCloud,
     updateSettings,
+    addMember,
+    updateMember,
+    deleteMember,
     addCategory,
     importState,
     resetToDemo,
@@ -31,6 +43,16 @@ export function SettingsPage() {
   const [systemPrefersDark, setSystemPrefersDark] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)').matches : false
   );
+
+  // Member modal state
+  const [memberModalOpen, setMemberModalOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState<FamilyMember | null>(null);
+  const [memName, setMemName] = useState('');
+  const [memRole, setMemRole] = useState('');
+  const [memEmail, setMemEmail] = useState('');
+  const [memColor, setMemColor] = useState(MEMBER_COLORS[0]);
+  const [memSubmitted, setMemSubmitted] = useState(false);
+  const [confirmDeleteMember, setConfirmDeleteMember] = useState<FamilyMember | null>(null);
 
   // New custom category form
   const [catName, setCatName] = useState('');
@@ -46,6 +68,44 @@ export function SettingsPage() {
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
   }, []);
+
+  const openAddMember = () => {
+    setEditingMember(null);
+    setMemName('');
+    setMemRole('Anggota Keluarga');
+    setMemEmail('');
+    setMemColor(MEMBER_COLORS[state.members.length % MEMBER_COLORS.length]);
+    setMemSubmitted(false);
+    setMemberModalOpen(true);
+  };
+
+  const openEditMember = (m: FamilyMember) => {
+    setEditingMember(m);
+    setMemName(m.name);
+    setMemRole(m.roleLabel);
+    setMemEmail(m.email ?? '');
+    setMemColor(m.color);
+    setMemSubmitted(false);
+    setMemberModalOpen(true);
+  };
+
+  const handleSaveMember = (e: React.FormEvent) => {
+    e.preventDefault();
+    setMemSubmitted(true);
+    if (!memName.trim()) return;
+    const payload = {
+      name: memName.trim(),
+      roleLabel: memRole.trim() || 'Anggota',
+      email: memEmail.trim() || undefined,
+      color: memColor,
+    };
+    if (editingMember) {
+      updateMember(editingMember.id, payload);
+    } else {
+      addMember(payload);
+    }
+    setMemberModalOpen(false);
+  };
 
   const handleAddCategory = (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,7 +124,7 @@ export function SettingsPage() {
   const handleExportJSON = () => {
     downloadFile(
       JSON.stringify(state, null, 2),
-      `artha-backup-${getTodayYMD()}.json`,
+      `artha-keluarga-backup-${getTodayYMD()}.json`,
       'application/json'
     );
     pushToast({ title: 'Backup JSON berhasil diunduh', variant: 'success' });
@@ -72,7 +132,7 @@ export function SettingsPage() {
 
   const handleExportCSV = () => {
     const csv = exportTransactionsToCSV(state, state.transactions);
-    downloadFile(csv, `artha-transaksi-${getTodayYMD()}.csv`, 'text/csv;charset=utf-8;');
+    downloadFile(csv, `artha-keluarga-transaksi-${getTodayYMD()}.csv`, 'text/csv;charset=utf-8;');
     pushToast({ title: 'CSV transaksi berhasil diunduh', variant: 'success' });
   };
 
@@ -124,13 +184,142 @@ export function SettingsPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', maxWidth: 880 }}>
+      {/* Family Members & Cloud Access Section */}
+      <section className="card">
+        <div className="card-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="kpi-icon-box" style={{ width: 34, height: 34 }}>
+              <UsersThree size={18} weight="duotone" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="card-title">Anggota Keluarga & Sumber Dana</h2>
+              <p className="card-description">
+                Kelola daftar anggota pemilik dompet. Jika email diisi, login OTP keluarga otomatis dikenali.
+              </p>
+            </div>
+          </div>
+          <button type="button" className="btn btn-primary btn-sm" onClick={openAddMember}>
+            <Plus size={14} weight="bold" aria-hidden="true" />
+            Tambah Anggota
+          </button>
+        </div>
+
+        {/* Sync Status Banner */}
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            padding: '12px 14px',
+            borderRadius: 'var(--radius-md)',
+            background: cloudSession.cloudSyncAvailable ? 'var(--accent-emerald-soft)' : 'var(--bg-subtle)',
+            marginBottom: 'var(--space-4)',
+            fontSize: '0.82rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {cloudSession.cloudSyncAvailable ? (
+              <CloudCheck size={19} weight="duotone" color="var(--accent-emerald)" aria-hidden="true" />
+            ) : (
+              <ShieldCheck size={19} weight="duotone" color="var(--text-secondary)" aria-hidden="true" />
+            )}
+            <div>
+              <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                {cloudSession.cloudSyncAvailable
+                  ? 'Sinkronisasi Cloud Keluarga Aktif'
+                  : 'Mode Penyimpanan Lokal Perangkat'}
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                {cloudSession.authenticatedEmail
+                  ? `Masuk sebagai ${cloudSession.authenticatedEmail}`
+                  : 'Saat dideploy di Cloudflare Pages + D1 & Access, data otomatis tersinkron antar perangkat keluarga.'}
+              </div>
+            </div>
+          </div>
+          {cloudSession.cloudSyncAvailable && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void syncFromCloud()}>
+              Sinkronkan Sekarang
+            </button>
+          )}
+        </div>
+
+        <ul style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {state.members.map((m) => (
+            <li
+              key={m.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '11px 14px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-subtle)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                <span
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 'var(--radius-full)',
+                    background: m.color,
+                    color: '#FFFFFF',
+                    display: 'grid',
+                    placeItems: 'center',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    flexShrink: 0,
+                  }}
+                  aria-hidden="true"
+                >
+                  {m.name.slice(0, 2).toUpperCase()}
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
+                    {m.name}{' '}
+                    <span className="badge badge-neutral" style={{ marginInlineStart: 6 }}>
+                      {m.roleLabel}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                    {m.email ? m.email : m.isSharedPool ? 'Dana bersama seluruh anggota' : 'Email akses belum diisi'}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'inline-flex', gap: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon-sm"
+                  onClick={() => openEditMember(m)}
+                  aria-label={`Edit profil ${m.name}`}
+                >
+                  <PencilSimple size={15} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger-ghost btn-icon-sm"
+                  onClick={() => setConfirmDeleteMember(m)}
+                  aria-label={`Hapus anggota ${m.name}`}
+                >
+                  <Trash size={15} aria-hidden="true" />
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+
       {/* Appearance & Preferences */}
       <section className="card">
         <div className="card-header">
           <div>
             <h2 className="card-title">Preferensi & Tampilan</h2>
             <p className="card-description">
-              Sesuaikan tema warna, mata uang utama, dan privasi tampilan saldo Anda.
+              Sesuaikan nama buku keluarga, tema warna, mata uang utama, dan privasi saldo.
             </p>
           </div>
         </div>
@@ -142,7 +331,12 @@ export function SettingsPage() {
             <span className="field-hint">
               Secara default mengikuti pengaturan sistem operasi Anda dan sinkron antar tab.
             </span>
-            <div className="segmented" role="group" aria-label="Pilih tema tampilan" style={{ width: 'fit-content', flexWrap: 'wrap' }}>
+            <div
+              className="segmented"
+              role="group"
+              aria-label="Pilih tema tampilan"
+              style={{ width: 'fit-content', flexWrap: 'wrap' }}
+            >
               {themeOptions.map((opt) => (
                 <button
                   key={opt.id}
@@ -161,15 +355,15 @@ export function SettingsPage() {
 
           <div className="form-row-2">
             <div className="field">
-              <label htmlFor="set-name" className="field-label">
-                Nama Panggilan
+              <label htmlFor="set-family-name" className="field-label">
+                Nama Buku Keluarga
               </label>
               <input
-                id="set-name"
+                id="set-family-name"
                 type="text"
                 className="input"
-                value={state.settings.userName}
-                onChange={(e) => updateSettings({ userName: e.target.value })}
+                value={state.settings.familyName}
+                onChange={(e) => updateSettings({ familyName: e.target.value })}
               />
             </div>
 
@@ -228,7 +422,7 @@ export function SettingsPage() {
           <div>
             <h2 className="card-title">Kategori Kustom</h2>
             <p className="card-description">
-              Tambahkan kategori pemasukan atau pengeluaran baru sesuai kebutuhan Anda.
+              Tambahkan kategori pemasukan atau pengeluaran baru sesuai kebutuhan keluarga.
             </p>
           </div>
         </div>
@@ -243,7 +437,7 @@ export function SettingsPage() {
               type="text"
               required
               className="input"
-              placeholder="Nama kategori baru (mis. Hobi, Orang Tua, Pajak)"
+              placeholder="Nama kategori baru (mis. Sekolah Anak, Orang Tua, Zakat)"
               value={catName}
               onChange={(e) => setCatName(e.target.value)}
               aria-invalid={catSubmitted && !catName.trim() ? 'true' : 'false'}
@@ -303,7 +497,7 @@ export function SettingsPage() {
           <div>
             <h2 className="card-title">Backup & Portabilitas Data</h2>
             <p className="card-description">
-              Seluruh data disimpan secara lokal di peramban Anda. Unduh salinan berkala untuk keamanan.
+              Unduh salinan JSON berkala atau ekspor riwayat transaksi ke CSV untuk pembukuan spreadsheet.
             </p>
           </div>
         </div>
@@ -366,6 +560,111 @@ export function SettingsPage() {
         </div>
       </section>
 
+      {/* Add / Edit Family Member Modal */}
+      <ModalDialog
+        open={memberModalOpen}
+        onClose={() => setMemberModalOpen(false)}
+        title={editingMember ? 'Edit Profil Anggota Keluarga' : 'Tambah Anggota Keluarga'}
+        size="sm"
+      >
+        <form onSubmit={handleSaveMember} noValidate>
+          <div className="dialog-body form-grid">
+            <div className="field">
+              <label htmlFor="mem-name" className="field-label">
+                Nama Anggota / Sumber
+              </label>
+              <input
+                id="mem-name"
+                type="text"
+                required
+                className="input"
+                placeholder="Contoh: Ayah, Ibu, Raka, Dina"
+                value={memName}
+                onChange={(e) => setMemName(e.target.value)}
+                aria-invalid={memSubmitted && !memName.trim() ? 'true' : 'false'}
+              />
+              <div className="error-msg">
+                <WarningCircle size={14} weight="fill" aria-hidden="true" />
+                <span>Nama anggota wajib diisi.</span>
+              </div>
+            </div>
+
+            <div className="field">
+              <label htmlFor="mem-role" className="field-label">
+                Peran / Label
+              </label>
+              <input
+                id="mem-role"
+                type="text"
+                className="input"
+                placeholder="Ayah, Ibu, Pasangan, Dana Bersama"
+                value={memRole}
+                onChange={(e) => setMemRole(e.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor="mem-email" className="field-label">
+                Email Akses <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(opsional)</span>
+              </label>
+              <span className="field-hint">
+                Samakan dengan email yang terdaftar di Cloudflare Access untuk identifikasi otomatis.
+              </span>
+              <input
+                id="mem-email"
+                type="email"
+                className="input"
+                placeholder="nama@gmail.com"
+                value={memEmail}
+                onChange={(e) => setMemEmail(e.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <span className="field-label">Warna Profil</span>
+              <div style={{ display: 'flex', gap: 10 }}>
+                {MEMBER_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-label={`Pilih warna ${c}`}
+                    aria-pressed={memColor === c}
+                    onClick={() => setMemColor(c)}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 'var(--radius-full)',
+                      background: c,
+                      border: memColor === c ? '3px solid var(--accent-emerald)' : '2px solid transparent',
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="dialog-footer">
+            <button type="button" className="btn btn-secondary" onClick={() => setMemberModalOpen(false)}>
+              Batal
+            </button>
+            <button type="submit" className="btn btn-primary">
+              {editingMember ? 'Simpan Perubahan' : 'Tambah Anggota'}
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteMember)}
+        onClose={() => setConfirmDeleteMember(null)}
+        onConfirm={() => {
+          if (confirmDeleteMember) deleteMember(confirmDeleteMember.id);
+        }}
+        title="Hapus Anggota Keluarga?"
+        message={`Profil "${confirmDeleteMember?.name ?? ''}" akan dihapus dari daftar anggota keluarga.`}
+        confirmLabel="Hapus"
+      />
+
       <ConfirmDialog
         open={confirmMode !== null}
         onClose={() => setConfirmMode(null)}
@@ -376,8 +675,8 @@ export function SettingsPage() {
         title={confirmMode === 'reset' ? 'Pulihkan Data Demo?' : 'Kosongkan Semua Data?'}
         message={
           confirmMode === 'reset'
-            ? 'Seluruh catatan saat ini akan diganti dengan data simulasi contoh 6 bulan.'
-            : 'Semua transaksi, anggaran, target, dan jadwal rutin Anda akan dihapus permanen. Pastikan Anda sudah mengunduh backup JSON terlebih dahulu.'
+            ? 'Seluruh catatan saat ini akan diganti dengan data simulasi contoh 6 bulan keluarga.'
+            : 'Semua transaksi, anggaran, target, dan jadwal rutin keluarga akan dihapus permanen. Pastikan Anda sudah mengunduh backup JSON terlebih dahulu.'
         }
         confirmLabel={confirmMode === 'reset' ? 'Pulihkan Demo' : 'Kosongkan Data'}
         danger={confirmMode === 'clear'}

@@ -11,6 +11,7 @@ import {
   Scales,
   TrendDown,
   TrendUp,
+  UsersThree,
   Warning,
 } from '@phosphor-icons/react';
 import { useFinance } from '../context/FinanceContext';
@@ -54,8 +55,9 @@ export function OverviewPage({
 
   const catMap = useMemo(() => new Map(state.categories.map((c) => [c.id, c])), [state.categories]);
   const accMap = useMemo(() => new Map(state.accounts.map((a) => [a.id, a])), [state.accounts]);
+  const memberMap = useMemo(() => new Map(state.members.map((m) => [m.id, m])), [state.members]);
 
-  // Net worth & total assets/liabilities
+  // Unified family Net Worth & total assets/liabilities
   const { netWorth, totalAssets, totalLiabilities } = useMemo(() => {
     let assets = 0;
     let liabilities = 0;
@@ -68,7 +70,7 @@ export function OverviewPage({
     return { netWorth: assets - liabilities, totalAssets: assets, totalLiabilities: liabilities };
   }, [state.accounts, state.transactions]);
 
-  // Period metrics & previous period delta
+  // Period metrics & previous period delta (unified family ledger)
   const periodStats = useMemo(() => {
     const { start, prevStart, prevEnd } = getPeriodRange(period);
     let income = 0;
@@ -93,6 +95,34 @@ export function OverviewPage({
 
     return { income, expense, net, savingsRate, incomeDelta, expenseDelta };
   }, [state.transactions, period]);
+
+  // Funding source summary per family member (accounts + period income/expense)
+  const memberSummaries = useMemo(() => {
+    const { start } = getPeriodRange(period);
+    return state.members.map((member) => {
+      const ownedAccounts = state.accounts.filter((a) => a.ownerMemberId === member.id);
+      const balance = ownedAccounts.reduce(
+        (sum, acc) => sum + getAccountBalance(acc, state.transactions),
+        0
+      );
+      let income = 0;
+      let expense = 0;
+      for (const tx of state.transactions) {
+        if (start && tx.date < start) continue;
+        const txMemberId = tx.memberId ?? accMap.get(tx.accountId)?.ownerMemberId;
+        if (txMemberId !== member.id) continue;
+        if (tx.type === 'income') income += tx.amount;
+        if (tx.type === 'expense') expense += tx.amount;
+      }
+      return {
+        member,
+        walletCount: ownedAccounts.length,
+        balance,
+        income,
+        expense,
+      };
+    });
+  }, [state.members, state.accounts, state.transactions, period, accMap]);
 
   const monthlySeries = useMemo(
     () => computeMonthlySeries(state.transactions, 6),
@@ -151,7 +181,7 @@ export function OverviewPage({
       .slice(0, 4);
   }, [state.budgets, state.transactions, catMap]);
 
-  // Upcoming active recurring bills (expenses sorted by soonest)
+  // Upcoming active recurring bills
   const upcomingBills = useMemo(
     () =>
       state.recurring
@@ -196,17 +226,17 @@ export function OverviewPage({
             onClick={() => onNewTransaction('transfer')}
           >
             <ArrowsLeftRight size={15} weight="bold" aria-hidden="true" />
-            Transfer Dompet
+            Transfer Antar Sumber
           </button>
         </div>
       </div>
 
-      {/* 4 Core KPI Cards */}
-      <section className="kpi-grid" aria-label="Ringkasan Metrik Keuangan">
+      {/* 4 Core Unified Family KPI Cards */}
+      <section className="kpi-grid" aria-label="Ringkasan Metrik Keuangan Keluarga">
         {/* Net Worth — Featured */}
         <article className="kpi-card kpi-card-featured">
           <div className="kpi-top">
-            <span className="kpi-label">Kekayaan Bersih</span>
+            <span className="kpi-label">Total Kekayaan Keluarga</span>
             <span className="kpi-icon-box">
               <Scales size={18} weight="duotone" aria-hidden="true" />
             </span>
@@ -229,7 +259,7 @@ export function OverviewPage({
         {/* Income */}
         <article className="kpi-card">
           <div className="kpi-top">
-            <span className="kpi-label">Pemasukan</span>
+            <span className="kpi-label">Pemasukan Gabungan</span>
             <span
               className="kpi-icon-box"
               style={{ background: 'var(--accent-emerald-soft)', color: 'var(--accent-emerald)' }}
@@ -241,7 +271,7 @@ export function OverviewPage({
             {formatCurrency(periodStats.income, currency, privacyMode)}
           </div>
           <div className="kpi-footer">
-            <span>Periode terpilih</span>
+            <span>Semua sumber</span>
             {periodStats.incomeDelta !== null && (
               <span
                 className={`badge ${periodStats.incomeDelta >= 0 ? 'badge-emerald' : 'badge-rose'}`}
@@ -261,7 +291,7 @@ export function OverviewPage({
         {/* Expense */}
         <article className="kpi-card">
           <div className="kpi-top">
-            <span className="kpi-label">Pengeluaran</span>
+            <span className="kpi-label">Pengeluaran Gabungan</span>
             <span
               className="kpi-icon-box"
               style={{ background: 'var(--accent-rose-soft)', color: 'var(--accent-rose)' }}
@@ -273,7 +303,7 @@ export function OverviewPage({
             {formatCurrency(periodStats.expense, currency, privacyMode)}
           </div>
           <div className="kpi-footer">
-            <span>Periode terpilih</span>
+            <span>Semua sumber</span>
             {periodStats.expenseDelta !== null && (
               <span
                 className={`badge ${periodStats.expenseDelta <= 0 ? 'badge-emerald' : 'badge-amber'}`}
@@ -296,9 +326,7 @@ export function OverviewPage({
               <PiggyBank size={18} weight="duotone" aria-hidden="true" />
             </span>
           </div>
-          <div className="kpi-value">
-            {periodStats.savingsRate.toFixed(1)}%
-          </div>
+          <div className="kpi-value">{periodStats.savingsRate.toFixed(1)}%</div>
           <div className="kpi-footer">
             <span>Surplus bersih</span>
             <span
@@ -315,14 +343,130 @@ export function OverviewPage({
         </article>
       </section>
 
+      {/* Family Funding Sources Breakdown (Multi-Member, One Unified Ledger) */}
+      <section className="card" style={{ padding: 'var(--space-5)' }} aria-label="Sumber Dana Keluarga">
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 'var(--space-3)',
+            marginBottom: 'var(--space-4)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              className="kpi-icon-box"
+              style={{ width: 32, height: 32, background: 'var(--bg-subtle)' }}
+            >
+              <UsersThree size={17} weight="duotone" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="card-title" style={{ fontSize: '0.9rem' }}>
+                Sumber Dana Anggota ({state.settings.familyName})
+              </h2>
+              <p className="card-description">
+                Saldo & kontribusi masing-masing anggota dalam satu pembukuan keluarga terpadu.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => onNavigate('accounts')}
+          >
+            Kelola Dompet
+            <ArrowRight size={14} weight="bold" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="grid-3">
+          {memberSummaries.map(({ member, walletCount, balance, income, expense }) => (
+            <div
+              key={member.id}
+              style={{
+                padding: '14px 16px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                  <span
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 'var(--radius-full)',
+                      background: member.color,
+                      color: '#FFFFFF',
+                      display: 'grid',
+                      placeItems: 'center',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      flexShrink: 0,
+                    }}
+                    aria-hidden="true"
+                  >
+                    {member.name.slice(0, 2).toUpperCase()}
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.86rem', lineHeight: 1.2 }}>
+                      {member.name}
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                      {member.roleLabel} · {walletCount} dompet
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mono-num" style={{ fontSize: '1.05rem', fontWeight: 700 }}>
+                {formatCurrency(balance, currency, privacyMode)}
+              </div>
+
+              <div
+                className="mono-num"
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  fontSize: '0.74rem',
+                  color: 'var(--text-muted)',
+                  borderTop: '1px solid var(--border-subtle)',
+                  paddingTop: 8,
+                }}
+              >
+                <span>
+                  Masuk:{' '}
+                  <strong style={{ color: 'var(--accent-emerald)' }}>
+                    +{formatCompactCurrency(income, currency, privacyMode)}
+                  </strong>
+                </span>
+                <span>
+                  Keluar:{' '}
+                  <strong style={{ color: 'var(--text-primary)' }}>
+                    -{formatCompactCurrency(expense, currency, privacyMode)}
+                  </strong>
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* Main Analytics Row: Cashflow + Expense Distribution */}
       <div className="grid-overview-main">
         <section className="card">
           <div className="card-header">
             <div>
-              <h2 className="card-title">Arus Kas 6 Bulan Terakhir</h2>
+              <h2 className="card-title">Arus Kas Keluarga 6 Bulan Terakhir</h2>
               <p className="card-description">
-                Perbandingan pemasukan, pengeluaran, dan garis tren surplus bulanan.
+                Perbandingan total pemasukan, pengeluaran, dan surplus bersih keluarga.
               </p>
             </div>
             <button
@@ -364,8 +508,8 @@ export function OverviewPage({
         <section className="card">
           <div className="card-header">
             <div>
-              <h2 className="card-title">Transaksi Terbaru</h2>
-              <p className="card-description">Aktivitas pencatatan terakhir lintas dompet.</p>
+              <h2 className="card-title">Transaksi Terbaru Keluarga</h2>
+              <p className="card-description">Aktivitas pencatatan terakhir dari seluruh sumber dana.</p>
             </div>
             <button
               type="button"
@@ -379,7 +523,7 @@ export function OverviewPage({
 
           {recentTransactions.length === 0 ? (
             <div className="empty-state">
-              <p>Belum ada transaksi tercatat. Mulai catat transaksi pertama Anda.</p>
+              <p>Belum ada transaksi tercatat. Mulai catat transaksi pertama keluarga Anda.</p>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
@@ -394,6 +538,7 @@ export function OverviewPage({
                 const cat = catMap.get(tx.categoryId);
                 const acc = accMap.get(tx.accountId);
                 const toAcc = tx.toAccountId ? accMap.get(tx.toAccountId) : undefined;
+                const member = tx.memberId ? memberMap.get(tx.memberId) : undefined;
                 const isIncome = tx.type === 'income';
                 const isTransfer = tx.type === 'transfer';
 
@@ -446,6 +591,7 @@ export function OverviewPage({
                           textOverflow: 'ellipsis',
                         }}
                       >
+                        {member ? `${member.name} · ` : ''}
                         {isTransfer
                           ? `${acc?.name ?? ''} → ${toAcc?.name ?? ''}`
                           : `${cat?.name ?? 'Umum'} · ${acc?.name ?? ''}`}{' '}
@@ -492,7 +638,7 @@ export function OverviewPage({
             <div className="card-header" style={{ marginBottom: 'var(--space-4)' }}>
               <div>
                 <h2 className="card-title">Pantauan Anggaran</h2>
-                <p className="card-description">Realisasi pos pengeluaran bulan ini.</p>
+                <p className="card-description">Realisasi pos pengeluaran keluarga bulan ini.</p>
               </div>
               <button
                 type="button"
@@ -572,7 +718,7 @@ export function OverviewPage({
             <div className="card-header" style={{ marginBottom: 'var(--space-4)' }}>
               <div>
                 <h2 className="card-title">Tagihan Terdekat</h2>
-                <p className="card-description">Jadwal pembayaran rutin mendatang.</p>
+                <p className="card-description">Jadwal pembayaran rutin keluarga mendatang.</p>
               </div>
               <button
                 type="button"

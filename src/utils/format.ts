@@ -268,19 +268,32 @@ export function computeFinancialHealth(state: FinanceState): HealthScoreResult {
 export function exportTransactionsToCSV(state: FinanceState, transactions: Transaction[]): string {
   const catMap = new Map(state.categories.map((c) => [c.id, c.name]));
   const accMap = new Map(state.accounts.map((a) => [a.id, a.name]));
+  const memMap = new Map(state.members.map((m) => [m.id, m.name]));
 
   const escape = (val: string) => {
     if (/[",\n]/.test(val)) return `"${val.replace(/"/g, '""')}"`;
     return val;
   };
 
-  const headers = ['Tanggal', 'Tipe', 'Deskripsi', 'Merchant', 'Kategori', 'Dompet Asal', 'Dompet Tujuan', 'Nominal', 'Catatan'];
+  const headers = [
+    'Tanggal',
+    'Tipe',
+    'Deskripsi',
+    'Merchant',
+    'Kategori',
+    'Anggota / Sumber',
+    'Dompet Asal',
+    'Dompet Tujuan',
+    'Nominal',
+    'Catatan',
+  ];
   const rows = transactions.map((tx) => [
     tx.date,
     tx.type === 'income' ? 'Pemasukan' : tx.type === 'expense' ? 'Pengeluaran' : 'Transfer',
     tx.description,
     tx.merchant ?? '',
     tx.type === 'transfer' ? 'Transfer' : (catMap.get(tx.categoryId) ?? ''),
+    tx.memberId ? (memMap.get(tx.memberId) ?? '') : '',
     accMap.get(tx.accountId) ?? '',
     tx.toAccountId ? (accMap.get(tx.toAccountId) ?? '') : '',
     String(tx.amount),

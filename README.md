@@ -1,51 +1,45 @@
-# Artha — Aplikasi Keuangan Pribadi Modern & Minimalis
+# Artha — Aplikasi Keuangan Keluarga & Pribadi Modern Minimalis
 
-**Artha** adalah aplikasi manajemen keuangan pribadi berbasis web dengan pendekatan desain *Swiss Minimalism*—bersih, presisi, responsif, serta mendukung mode terang dan gelap otomatis sesuai preferensi sistem.
+**Artha** adalah aplikasi manajemen keuangan keluarga & pribadi dengan pendekatan desain *Swiss Minimalism*—bersih, presisi, responsif, mendukung **sumber dana dari beberapa anggota keluarga dalam satu pembukuan terpadu**, serta siap dideploy ke **Cloudflare Pages + Cloudflare D1 + Cloudflare Access** (terkunci khusus email keluarga via OTP gratis hingga 50 pengguna).
 
 ## Fitur Utama
 
+- **Pembukuan Keluarga Terpadu dengan Multi-Sumber Dana**
+  - Kelola banyak dompet milik masing-masing anggota keluarga (mis. *Rekening Ayah*, *Kantong Ibu*, *E-Wallet*, *Kas Bersama Keluarga*) dalam **satu pembukuan pemasukan & pengeluaran gabungan**.
+  - Pantau total kekayaan keluarga sekaligus kontribusi pemasukan, pengeluaran, dan saldo masing-masing anggota.
 - **Ringkasan Eksekutif (Overview)**
-  - Metrik utama secara real-time: **Kekayaan Bersih (Net Worth)**, **Pemasukan**, **Pengeluaran**, dan **Rasio Tabungan** lengkap dengan perbandingan antar periode.
-  - Grafik **Arus Kas 6 Bulan Terakhir** (pemasukan, pengeluaran, dan garis tren surplus bersih) dengan interaksi hover & fokus keyboard.
-  - **Distribusi Pengeluaran** interaktif per kategori dengan kemampuan klik langsung menuju daftar transaksi terkait.
-  - **Mode Privasi Saldo** (1 klik menyamarkan seluruh angka nominal).
+  - 4 kartu KPI terpadu (*Total Kekayaan Keluarga*, *Pemasukan Gabungan*, *Pengeluaran Gabungan*, *Rasio Tabungan*), panel *Sumber Dana Anggota*, grafik arus kas 6 bulan, donat distribusi pengeluaran interaktif, pantauan anggaran, tagihan terdekat, serta **Mode Privasi Saldo** 1 klik.
 - **Buku Besar Transaksi (Transactions Ledger)**
-  - Pencatatan lengkap **Pemasukan**, **Pengeluaran**, dan **Transfer antar Dompet** dengan sinkronisasi saldo otomatis.
-  - Pencarian real-time, filter berlapis (tipe, dompet, kategori, bulan), pengurutan kolom (`aria-sort`), serta tombol **Urungkan (Undo)** saat menghapus transaksi.
-  - Tabel responsif berbasis CSS `@container` yang otomatis berubah menjadi tampilan kartu rapi pada layar ponsel.
-  - Pintasan keyboard **`N`** untuk membuka form transaksi baru secara instan.
-- **Dompet & Rekening (Wallets & Accounts)**
-  - Dukungan multi-akun: Rekening Bank, E-Wallet, Investasi & Tabungan, Tunai, serta Kartu Kredit (dengan pemantau rasio penggunaan limit).
-  - Visualisasi komposisi aset vs kewajiban serta penyesuaian saldo aktual.
-- **Anggaran Bulanan (Budgets)**
-  - Pemantauan batas pengeluaran bulanan per kategori dengan indikator status (`Aman`, `Waspada`, `Melebihi Batas`) dan kalkulasi otomatis **Batas Aman Harian**.
-- **Target Tabungan (Savings Goals)**
-  - Pantau dana darurat, liburan, hingga DP properti dengan kalkulator rekomendasi setoran bulanan otomatis dan fitur **Setor Dana** langsung dari dompet.
-- **Tagihan & Transaksi Rutin (Recurring Bills)**
-  - Kelola tagihan bulanan/mingguan/tahunan dengan lencana pengingat jatuh tempo dan pencatatan 1 klik yang otomatis memajukan jadwal berikutnya.
-- **Analitik & Kesehatan Finansial (Analytics)**
-  - **Skor Kesehatan Finansial (0–100)** yang dihitung dari Rasio Tabungan, Kepatuhan Anggaran, Cadangan Likuiditas, dan Rasio Utang disertai wawasan praktis.
-  - Analisis pola pengeluaran berdasarkan hari (Senin–Minggu), peringkat kategori, dan 5 pengeluaran terbesar.
-- **Pengaturan & Portabilitas Data (Settings)**
-  - Pilihan tema **Sistem / Terang / Gelap** (`color-scheme: light dark` & `light-dark()`), pilihan mata uang (`IDR`, `USD`, `SGD`, `EUR`), pembuatan kategori kustom, serta **Ekspor/Impor JSON Backup** dan **Ekspor CSV**.
+  - CRUD lengkap **Pemasukan**, **Pengeluaran**, dan **Transfer antar Sumber** dengan sinkronisasi saldo otomatis, filter berdasarkan **Anggota Keluarga**, tipe, dompet, kategori, dan bulan, pengurutan kolom, *Undo* hapus, ekspor CSV, serta pintasan keyboard `N`.
+- **Dompet & Rekening, Anggaran Bulanan, Target Tabungan, Tagihan Rutin & Analitik**
+  - Lengkap dengan *Batas Aman Harian*, kalkulator setoran bulanan target, pencatatan tagihan rutin 1 klik, serta **Skor Kesehatan Finansial Keluarga (0–100)** dan rincian kontribusi per anggota.
+- **Sinkronisasi Cloud & Akses Khusus Keluarga (Cloudflare Pages + D1 + Access)**
+  - Endpoint Cloudflare Pages Functions (`/api/me`, `/api/state`) menggunakan database serverless **Cloudflare D1** agar seluruh anggota keluarga melihat data terbaru di HP maupun laptop secara bersamaan.
+  - Membaca header `Cf-Access-Authenticated-User-Email` dari **Cloudflare Access** secara otomatis untuk mengenali anggota keluarga yang masuk.
 
-## Teknologi
+## Deploy Gratis ke Cloudflare Pages + Cloudflare Access (Khusus Keluarga)
 
-- **React 19 + TypeScript + Vite**
-- **Vanilla CSS** (Design Tokens, `light-dark()`, `@container` queries, native `<dialog closedby="any">`, `:user-invalid`)
-- **Phosphor Icons** (`@phosphor-icons/react`)
-- **UI/UX Pro Max** design system (`.agents/skills/ui-ux-pro-max` & `design-system/artha/MASTER.md`)
+1. **Buat Database Cloudflare D1 & Jalankan Skema**
+   ```bash
+   npx wrangler d1 create artha-family-db
+   # Salin database_id ke wrangler.toml
+   npx wrangler d1 execute artha-family-db --remote --file=./schema.sql
+   ```
+2. **Deploy ke Cloudflare Pages**
+   ```bash
+   npm install
+   npm run build
+   npx wrangler pages deploy dist --project-name artha-finance
+   ```
+   *(Atau hubungkan repositori GitHub ini di Cloudflare Dashboard → Workers & Pages → Create → Pages, Build command: `npm run build`, Output directory: `dist`, lalu tambahkan D1 binding `DB` → `artha-family-db`.)*
+3. **Kunci URL Khusus Email Keluarga via Cloudflare Access (Zero Trust)**
+   - Buka **Cloudflare Zero Trust → Access → Applications → Add an application → Self-hosted**.
+   - Masukkan domain Pages Anda (mis. `artha-finance.pages.dev`).
+   - Buat Policy **Allow** dengan aturan **Emails** berisi daftar alamat email anggota keluarga Anda (login menggunakan **One-time PIN / OTP ke email** — gratis hingga 50 pengguna tanpa kartu kredit).
 
 ## Menjalankan Secara Lokal
 
 ```bash
 npm install
 npm run dev
-```
-
-Untuk build produksi:
-
-```bash
-npm run build
-npm run preview
 ```

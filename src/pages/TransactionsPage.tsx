@@ -41,6 +41,7 @@ export function TransactionsPage({
 
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all');
+  const [memberFilter, setMemberFilter] = useState('all');
   const [accountFilter, setAccountFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState(initialCategoryFilter);
   const [monthFilter, setMonthFilter] = useState('all');
@@ -50,6 +51,7 @@ export function TransactionsPage({
 
   const catMap = useMemo(() => new Map(state.categories.map((c) => [c.id, c])), [state.categories]);
   const accMap = useMemo(() => new Map(state.accounts.map((a) => [a.id, a])), [state.accounts]);
+  const memberMap = useMemo(() => new Map(state.members.map((m) => [m.id, m])), [state.members]);
 
   const availableMonths = useMemo(() => {
     const set = new Set<string>();
@@ -61,6 +63,8 @@ export function TransactionsPage({
     const q = query.trim().toLowerCase();
     const list = state.transactions.filter((tx) => {
       if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+      const effectiveMemberId = tx.memberId ?? accMap.get(tx.accountId)?.ownerMemberId;
+      if (memberFilter !== 'all' && effectiveMemberId !== memberFilter) return false;
       if (accountFilter !== 'all' && tx.accountId !== accountFilter && tx.toAccountId !== accountFilter) {
         return false;
       }
@@ -69,7 +73,8 @@ export function TransactionsPage({
       if (q) {
         const catName = catMap.get(tx.categoryId)?.name.toLowerCase() ?? '';
         const accName = accMap.get(tx.accountId)?.name.toLowerCase() ?? '';
-        const hay = `${tx.description} ${tx.merchant ?? ''} ${tx.notes ?? ''} ${catName} ${accName}`.toLowerCase();
+        const memName = effectiveMemberId ? (memberMap.get(effectiveMemberId)?.name.toLowerCase() ?? '') : '';
+        const hay = `${tx.description} ${tx.merchant ?? ''} ${tx.notes ?? ''} ${catName} ${accName} ${memName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -82,7 +87,20 @@ export function TransactionsPage({
       else cmp = a.amount - b.amount;
       return sortDir === 'asc' ? cmp : -cmp;
     });
-  }, [state.transactions, typeFilter, accountFilter, categoryFilter, monthFilter, query, sortKey, sortDir, catMap, accMap]);
+  }, [
+    state.transactions,
+    typeFilter,
+    memberFilter,
+    accountFilter,
+    categoryFilter,
+    monthFilter,
+    query,
+    sortKey,
+    sortDir,
+    catMap,
+    accMap,
+    memberMap,
+  ]);
 
   const summary = useMemo(() => {
     let income = 0;
@@ -97,6 +115,7 @@ export function TransactionsPage({
   const hasActiveFilters =
     query !== '' ||
     typeFilter !== 'all' ||
+    memberFilter !== 'all' ||
     accountFilter !== 'all' ||
     categoryFilter !== 'all' ||
     monthFilter !== 'all';
@@ -112,7 +131,7 @@ export function TransactionsPage({
 
   const handleExportCSV = () => {
     const csv = exportTransactionsToCSV(state, filtered);
-    downloadFile(csv, `artha-transaksi-${getTodayYMD()}.csv`, 'text/csv;charset=utf-8;');
+    downloadFile(csv, `artha-keluarga-transaksi-${getTodayYMD()}.csv`, 'text/csv;charset=utf-8;');
     pushToast({
       title: 'CSV berhasil diunduh',
       description: `${filtered.length} transaksi diekspor.`,
@@ -123,6 +142,7 @@ export function TransactionsPage({
   const resetFilters = () => {
     setQuery('');
     setTypeFilter('all');
+    setMemberFilter('all');
     setAccountFilter('all');
     setCategoryFilter('all');
     setMonthFilter('all');
@@ -182,7 +202,7 @@ export function TransactionsPage({
               id="tx-search-input"
               type="search"
               className="input"
-              placeholder="Cari deskripsi, merchant, kategori, dompet..."
+              placeholder="Cari deskripsi, anggota, kategori, dompet..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               aria-label="Cari transaksi"
@@ -192,6 +212,21 @@ export function TransactionsPage({
           <select
             className="select"
             style={{ width: 'auto', minWidth: 145 }}
+            value={memberFilter}
+            onChange={(e) => setMemberFilter(e.target.value)}
+            aria-label="Filter anggota keluarga"
+          >
+            <option value="all">Semua Anggota</option>
+            {state.members.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name} ({m.roleLabel})
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select"
+            style={{ width: 'auto', minWidth: 135 }}
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as 'all' | TransactionType)}
             aria-label="Filter tipe transaksi"
@@ -204,7 +239,7 @@ export function TransactionsPage({
 
           <select
             className="select"
-            style={{ width: 'auto', minWidth: 155 }}
+            style={{ width: 'auto', minWidth: 150 }}
             value={accountFilter}
             onChange={(e) => setAccountFilter(e.target.value)}
             aria-label="Filter dompet"
@@ -219,7 +254,7 @@ export function TransactionsPage({
 
           <select
             className="select"
-            style={{ width: 'auto', minWidth: 165 }}
+            style={{ width: 'auto', minWidth: 160 }}
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
             aria-label="Filter kategori"
@@ -234,7 +269,7 @@ export function TransactionsPage({
 
           <select
             className="select mono-num"
-            style={{ width: 'auto', minWidth: 135 }}
+            style={{ width: 'auto', minWidth: 130 }}
             value={monthFilter}
             onChange={(e) => setMonthFilter(e.target.value)}
             aria-label="Filter bulan"
@@ -279,7 +314,7 @@ export function TransactionsPage({
           <p style={{ fontSize: '0.875rem', maxWidth: 380 }}>
             {hasActiveFilters
               ? 'Coba ubah kata kunci pencarian atau reset filter untuk melihat semua catatan.'
-              : 'Anda belum mencatat transaksi apa pun. Mulai catat pemasukan atau pengeluaran pertama Anda.'}
+              : 'Belum ada transaksi keluarga. Mulai catat pemasukan atau pengeluaran pertama Anda.'}
           </p>
           {hasActiveFilters ? (
             <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
@@ -301,7 +336,7 @@ export function TransactionsPage({
         >
           <table className="data-table">
             <caption id="tx-table-caption" className="visually-hidden">
-              Daftar buku transaksi keuangan pribadi
+              Daftar buku transaksi keuangan keluarga
             </caption>
             <thead>
               <tr>
@@ -312,7 +347,7 @@ export function TransactionsPage({
                   </button>
                 </th>
                 <th>Kategori</th>
-                <th>Dompet</th>
+                <th>Dompet & Sumber</th>
                 <th aria-sort={sortKey === 'date' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
                   <button type="button" className="sort-btn" onClick={() => handleSort('date')}>
                     Tanggal
@@ -341,6 +376,8 @@ export function TransactionsPage({
                 const cat = catMap.get(tx.categoryId);
                 const acc = accMap.get(tx.accountId);
                 const toAcc = tx.toAccountId ? accMap.get(tx.toAccountId) : undefined;
+                const effectiveMemberId = tx.memberId ?? acc?.ownerMemberId;
+                const member = effectiveMemberId ? memberMap.get(effectiveMemberId) : undefined;
                 const isIncome = tx.type === 'income';
                 const isTransfer = tx.type === 'transfer';
 
@@ -385,7 +422,28 @@ export function TransactionsPage({
                       </span>
                     </td>
                     <td style={{ color: 'var(--text-secondary)' }}>
-                      {isTransfer ? `${acc?.name ?? ''} → ${toAcc?.name ?? ''}` : (acc?.name ?? '-')}
+                      <div>
+                        {isTransfer ? `${acc?.name ?? ''} → ${toAcc?.name ?? ''}` : (acc?.name ?? '-')}
+                      </div>
+                      {member && (
+                        <div
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            fontSize: '0.72rem',
+                            color: 'var(--text-muted)',
+                            marginTop: 2,
+                          }}
+                        >
+                          <span
+                            className="legend-dot"
+                            style={{ width: 6, height: 6, borderRadius: 99, background: member.color }}
+                            aria-hidden="true"
+                          />
+                          {member.name}
+                        </div>
+                      )}
                     </td>
                     <td className="mono-num" style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
                       {formatDateID(tx.date)}

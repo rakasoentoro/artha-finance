@@ -1,20 +1,22 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import type {
   Account,
   AppSettings,
   Budget,
   Category,
+  CloudSessionInfo,
   ColorSchemePreference,
+  FamilyMember,
   FinanceState,
   RecurringItem,
   SavingsGoal,
   ToastMessage,
   Transaction,
 } from '../types/finance';
-import { createEmptyState, createSeedState } from '../data/seedData';
+import { createEmptyState, createSeedState, DEFAULT_MEMBERS } from '../data/seedData';
 import { advanceDueDate, getTodayYMD } from '../utils/format';
 
-const STORAGE_KEY = 'artha-finance-state-v2';
+const STORAGE_KEY = 'artha-finance-family-v3';
 const THEME_KEY = 'artha-color-scheme';
 
 function applyColorScheme(pref: ColorSchemePreference): void {
@@ -33,13 +35,54 @@ function applyColorScheme(pref: ColorSchemePreference): void {
   }
 }
 
+export function normalizeFinanceState(raw: Partial<FinanceState>): FinanceState {
+  const fallback = createSeedState();
+  const members: FamilyMember[] =
+    Array.isArray(raw.members) && raw.members.length > 0 ? raw.members : DEFAULT_MEMBERS;
+  const fallbackMemberId = members[0]?.id ?? 'mem-raka';
+
+  const accounts: Account[] = Array.isArray(raw.accounts)
+    ? raw.accounts.map((acc) => ({
+        ...acc,
+        ownerMemberId: acc.ownerMemberId || fallbackMemberId,
+      }))
+    : fallback.accounts;
+
+  const accountOwnerMap = new Map(accounts.map((a) => [a.id, a.ownerMemberId]));
+
+  const transactions: Transaction[] = Array.isArray(raw.transactions)
+    ? raw.transactions.map((tx) => ({
+        ...tx,
+        memberId: tx.memberId || accountOwnerMap.get(tx.accountId) || fallbackMemberId,
+      }))
+    : fallback.transactions;
+
+  const settings: AppSettings = {
+    ...fallback.settings,
+    ...(raw.settings ?? {}),
+    familyName: raw.settings?.familyName || 'Keluarga Raka',
+    activeMemberId: raw.settings?.activeMemberId || fallbackMemberId,
+  };
+
+  return {
+    members,
+    accounts,
+    categories: Array.isArray(raw.categories) && raw.categories.length > 0 ? raw.categories : fallback.categories,
+    transactions,
+    budgets: Array.isArray(raw.budgets) ? raw.budgets : fallback.budgets,
+    goals: Array.isArray(raw.goals) ? raw.goals : fallback.goals,
+    recurring: Array.isArray(raw.recurring) ? raw.recurring : fallback.recurring,
+    settings,
+  };
+}
+
 function loadInitialState(): FinanceState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as FinanceState;
+      const parsed = JSON.parse(raw) as Partial<FinanceState>;
       if (parsed && Array.isArray(parsed.accounts) && Array.isArray(parsed.transactions)) {
-        return parsed;
+        return normalizeFinanceState(parsed);
       }
     }
   } catch {
@@ -57,9 +100,16 @@ function makeId(prefix: string): string {
 
 interface FinanceContextValue {
   state: FinanceState;
+  cloudSession: CloudSessionInfo;
+  syncFromCloud: () => Promise<void>;
   toasts: ToastMessage[];
   dismissToast: (id: string) => void;
   pushToast: (toast: Omit<ToastMessage, 'id'>) => void;
+
+  // Family Members
+  addMember: (member: Omit<FamilyMember, 'id'>) => void;
+  updateMember: (id: string, patch: Partial<Omit<FamilyMember, 'id'>>) => void;
+  deleteMember: (id: string) => boolean;
 
   // Transactions
   addTransaction: (tx: Omit<Transaction, 'id' | 'createdAt'>) => void;
@@ -103,8 +153,31 @@ const FinanceContext = createContext<FinanceContextValue | null>(null);
 export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<FinanceState>(loadInitialState);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [cloudSession, setCloudSession] = useState<CloudSessionInfo>({
+    cloudSyncAvailable: false,
+    authenticatedEmail: null,
+    status: 'local',
+    lastSyncedAt: null,
+    lastUpdatedBy: null,
+  });
 
-  // Persist to localStorage
+  const cloudReadyRef = useRef(false);
+  const skipNextUploadRef = useRef(false);
+  const saveTimerRef = useRef<number | null>(null);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
+    const id = makeId('toast');
+    setToasts((prev) => [...prev.slice(-2), { ...toast, id }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4500);
+  }, []);
+
+  // Persist locally
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -112,6 +185,122 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       // Ignore quota errors
     }
   }, [state]);
+
+  // Upload to Cloudflare D1 when cloud sync is active
+  const uploadStateToCloud = useCallback(async (nextState: FinanceState) => {
+    setCloudSession((prev) => ({ ...prev, status: 'syncing' }));
+    try {
+      const res = await fetch('/api/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state: nextState }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { updatedAt?: string; updatedBy?: string };
+      setCloudSession((prev) => ({
+        ...prev,
+        status: 'synced',
+        lastSyncedAt: data.updatedAt ?? new Date().toISOString(),
+        lastUpdatedBy: data.updatedBy ?? prev.lastUpdatedBy,
+      }));
+    } catch {
+      setCloudSession((prev) => ({ ...prev, status: 'error' }));
+    }
+  }, []);
+
+  // Debounced auto-push on state mutations when cloud D1 is available
+  useEffect(() => {
+    if (!cloudReadyRef.current) return;
+    if (skipNextUploadRef.current) {
+      skipNextUploadRef.current = false;
+      return;
+    }
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      void uploadStateToCloud(state);
+    }, 650);
+    return () => {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    };
+  }, [state, uploadStateToCloud]);
+
+  // Initial Cloudflare Access identity & D1 shared ledger hydration
+  const syncFromCloud = useCallback(async () => {
+    try {
+      const meRes = await fetch('/api/me', { cache: 'no-store' });
+      const contentType = meRes.headers.get('content-type') ?? '';
+      if (!meRes.ok || !contentType.includes('application/json')) return;
+
+      const me = (await meRes.json()) as {
+        authenticated: boolean;
+        email: string | null;
+        cloudSyncAvailable: boolean;
+      };
+
+      if (!me.cloudSyncAvailable) {
+        setCloudSession((prev) => ({
+          ...prev,
+          authenticatedEmail: me.email,
+          cloudSyncAvailable: false,
+          status: 'local',
+        }));
+        return;
+      }
+
+      setCloudSession((prev) => ({
+        ...prev,
+        authenticatedEmail: me.email,
+        cloudSyncAvailable: true,
+        status: 'syncing',
+      }));
+
+      const stateRes = await fetch('/api/state', { cache: 'no-store' });
+      if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
+      const payload = (await stateRes.json()) as {
+        initialized: boolean;
+        state: Partial<FinanceState> | null;
+        updatedAt: string | null;
+        updatedBy: string | null;
+      };
+
+      cloudReadyRef.current = true;
+
+      if (payload.initialized && payload.state) {
+        const normalized = normalizeFinanceState(payload.state);
+        // Auto-select member matching Cloudflare Access email
+        if (me.email) {
+          const matched = normalized.members.find(
+            (m) => m.email?.toLowerCase() === me.email?.toLowerCase()
+          );
+          if (matched) {
+            normalized.settings.activeMemberId = matched.id;
+            normalized.settings.userName = matched.name;
+          }
+        }
+        skipNextUploadRef.current = true;
+        setState(normalized);
+        setCloudSession({
+          cloudSyncAvailable: true,
+          authenticatedEmail: me.email,
+          status: 'synced',
+          lastSyncedAt: payload.updatedAt,
+          lastUpdatedBy: payload.updatedBy,
+        });
+      } else {
+        // First time initializing D1 database with current state
+        setState((current) => {
+          void uploadStateToCloud(current);
+          return current;
+        });
+      }
+    } catch {
+      // Running locally without Cloudflare Pages Functions — remain gracefully in local mode
+    }
+  }, [uploadStateToCloud]);
+
+  useEffect(() => {
+    void syncFromCloud();
+  }, [syncFromCloud]);
 
   // Sync color scheme with meta tag & listen to storage changes across tabs
   useEffect(() => {
@@ -133,32 +322,84 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
+  // Family Members
+  const addMember = useCallback(
+    (member: Omit<FamilyMember, 'id'>) => {
+      setState((prev) => ({
+        ...prev,
+        members: [...prev.members, { ...member, id: makeId('mem') }],
+      }));
+      pushToast({ title: 'Anggota keluarga ditambahkan', description: member.name, variant: 'success' });
+    },
+    [pushToast]
+  );
 
-  const pushToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
-    const id = makeId('toast');
-    setToasts((prev) => [...prev.slice(-2), { ...toast, id }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
-  }, []);
+  const updateMember = useCallback(
+    (id: string, patch: Partial<Omit<FamilyMember, 'id'>>) => {
+      setState((prev) => ({
+        ...prev,
+        members: prev.members.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+      }));
+      pushToast({ title: 'Profil anggota diperbarui', variant: 'info' });
+    },
+    [pushToast]
+  );
+
+  const deleteMember = useCallback(
+    (id: string) => {
+      if (state.members.length <= 1) {
+        pushToast({
+          title: 'Tidak dapat menghapus',
+          description: 'Minimal harus ada satu anggota keluarga aktif.',
+          variant: 'error',
+        });
+        return false;
+      }
+      const ownsAccount = state.accounts.some((a) => a.ownerMemberId === id);
+      if (ownsAccount) {
+        pushToast({
+          title: 'Anggota masih memiliki dompet',
+          description: 'Pindahkan kepemilikan dompet terkait terlebih dahulu sebelum menghapus anggota.',
+          variant: 'error',
+        });
+        return false;
+      }
+      setState((prev) => {
+        const remaining = prev.members.filter((m) => m.id !== id);
+        return {
+          ...prev,
+          members: remaining,
+          settings: {
+            ...prev.settings,
+            activeMemberId:
+              prev.settings.activeMemberId === id ? remaining[0].id : prev.settings.activeMemberId,
+          },
+        };
+      });
+      pushToast({ title: 'Anggota keluarga dihapus', variant: 'warning' });
+      return true;
+    },
+    [state.members.length, state.accounts, pushToast]
+  );
 
   // Transactions
   const addTransaction = useCallback(
     (tx: Omit<Transaction, 'id' | 'createdAt'>) => {
-      const created: Transaction = {
-        ...tx,
-        id: makeId('tx'),
-        createdAt: new Date().toISOString(),
-      };
-      setState((prev) => ({
-        ...prev,
-        transactions: [created, ...prev.transactions].sort((a, b) =>
-          b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
-        ),
-      }));
+      setState((prev) => {
+        const acc = prev.accounts.find((a) => a.id === tx.accountId);
+        const created: Transaction = {
+          ...tx,
+          memberId: tx.memberId || acc?.ownerMemberId || prev.settings.activeMemberId,
+          id: makeId('tx'),
+          createdAt: new Date().toISOString(),
+        };
+        return {
+          ...prev,
+          transactions: [created, ...prev.transactions].sort(
+            (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
+          ),
+        };
+      });
       pushToast({
         title: 'Transaksi dicatat',
         description: tx.description,
@@ -348,6 +589,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       setState((prev) => {
         const goal = prev.goals.find((g) => g.id === goalId);
         if (!goal) return prev;
+        const acc = prev.accounts.find((a) => a.id === fromAccountId);
         const tx: Transaction = {
           id: makeId('tx'),
           type: 'expense',
@@ -356,6 +598,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           description: `Setoran Target: ${goal.name}`,
           categoryId: 'cat-saving-alloc',
           accountId: fromAccountId,
+          memberId: acc?.ownerMemberId || prev.settings.activeMemberId,
           goalId,
           createdAt: new Date().toISOString(),
         };
@@ -411,6 +654,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       setState((prev) => {
         const item = prev.recurring.find((r) => r.id === id);
         if (!item) return prev;
+        const acc = prev.accounts.find((a) => a.id === item.accountId);
         const today = getTodayYMD();
         const tx: Transaction = {
           id: makeId('tx'),
@@ -420,6 +664,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           description: item.title,
           categoryId: item.categoryId,
           accountId: item.accountId,
+          memberId: acc?.ownerMemberId || prev.settings.activeMemberId,
           notes: item.autoNote,
           recurringId: item.id,
           createdAt: new Date().toISOString(),
@@ -476,7 +721,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const importState = useCallback(
     (data: FinanceState) => {
-      setState(data);
+      setState(normalizeFinanceState(data));
       pushToast({ title: 'Data berhasil dipulihkan', variant: 'success' });
     },
     [pushToast]
@@ -484,7 +729,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const resetToDemo = useCallback(() => {
     setState(createSeedState());
-    pushToast({ title: 'Data demo dipulihkan', variant: 'info' });
+    pushToast({ title: 'Data demo keluarga dipulihkan', variant: 'info' });
   }, [pushToast]);
 
   const clearAllData = useCallback(() => {
@@ -496,9 +741,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     <FinanceContext.Provider
       value={{
         state,
+        cloudSession,
+        syncFromCloud,
         toasts,
         dismissToast,
         pushToast,
+        addMember,
+        updateMember,
+        deleteMember,
         addTransaction,
         updateTransaction,
         deleteTransaction,

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChartBar,
   ChartPieSlice,
+  CloudCheck,
   Eye,
   EyeSlash,
   GearSix,
@@ -40,56 +41,56 @@ const NAV_ITEMS: NavMeta[] = [
   {
     id: 'overview',
     label: 'Ringkasan',
-    subtitle: 'Gambaran arus kas, aset, dan kondisi keuangan terkini.',
+    subtitle: 'Pembukuan keluarga terpadu lintas seluruh sumber dana anggota.',
     group: 'Utama',
     icon: SquaresFour,
   },
   {
     id: 'transactions',
     label: 'Transaksi',
-    subtitle: 'Buku besar pemasukan, pengeluaran, dan transfer lintas dompet.',
+    subtitle: 'Buku besar pemasukan, pengeluaran, dan transfer seluruh anggota keluarga.',
     group: 'Utama',
     icon: Receipt,
   },
   {
     id: 'accounts',
     label: 'Dompet & Rekening',
-    subtitle: 'Kelola rekening bank, e-wallet, investasi, tunai, dan kartu kredit.',
+    subtitle: 'Kelola sumber dana milik masing-masing anggota maupun kas bersama.',
     group: 'Utama',
     icon: Wallet,
   },
   {
     id: 'budgets',
     label: 'Anggaran',
-    subtitle: 'Kendalikan pengeluaran bulanan dengan batas aman harian.',
+    subtitle: 'Kendalikan pos pengeluaran keluarga dengan batas aman harian.',
     group: 'Utama',
     icon: ChartPieSlice,
   },
   {
     id: 'goals',
     label: 'Target Tabungan',
-    subtitle: 'Rencanakan dana darurat dan tujuan finansial jangka panjang.',
+    subtitle: 'Rencanakan dana darurat dan tujuan finansial keluarga jangka panjang.',
     group: 'Perencanaan',
     icon: Target,
   },
   {
     id: 'recurring',
     label: 'Tagihan Rutin',
-    subtitle: 'Jadwal langganan, utilitas, sewa, dan pemasukan berkala.',
+    subtitle: 'Jadwal langganan, utilitas rumah, sewa, dan pemasukan berkala.',
     group: 'Perencanaan',
     icon: Repeat,
   },
   {
     id: 'analytics',
     label: 'Analitik',
-    subtitle: 'Skor kesehatan finansial, pola belanja, dan tren multi-bulan.',
+    subtitle: 'Skor kesehatan finansial, kontribusi anggota, dan tren multi-bulan.',
     group: 'Perencanaan',
     icon: ChartBar,
   },
   {
     id: 'settings',
     label: 'Pengaturan',
-    subtitle: 'Tema tampilan, mata uang, kategori kustom, dan backup data.',
+    subtitle: 'Anggota keluarga, tema tampilan, mata uang, kategori, dan backup.',
     group: 'Sistem',
     icon: GearSix,
   },
@@ -104,7 +105,7 @@ function getGreetingID(): string {
 }
 
 function ArthaWorkspace() {
-  const { state, togglePrivacyMode } = useFinance();
+  const { state, cloudSession, togglePrivacyMode, updateSettings } = useFinance();
   const [activeNav, setActiveNav] = useState<NavSection>('overview');
   const [txCategoryPreset, setTxCategoryPreset] = useState<string>('all');
   const [txModalOpen, setTxModalOpen] = useState(false);
@@ -114,6 +115,11 @@ function ArthaWorkspace() {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const drawerRef = useRef<HTMLDialogElement>(null);
+
+  const activeMember = useMemo(
+    () => state.members.find((m) => m.id === state.settings.activeMemberId) ?? state.members[0],
+    [state.members, state.settings.activeMemberId]
+  );
 
   // Live net worth for sidebar summary
   const netWorth = useMemo(() => {
@@ -216,9 +222,14 @@ function ArthaWorkspace() {
           </svg>
           <span className="brand-mark-dot" />
         </div>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <div className="brand-name">Artha</div>
-          <div className="brand-tagline">Keuangan Pribadi</div>
+          <div
+            className="brand-tagline"
+            style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+          >
+            {state.settings.familyName}
+          </div>
         </div>
       </div>
 
@@ -255,8 +266,49 @@ function ArthaWorkspace() {
       </nav>
 
       <div className="sidebar-footer">
+        {/* Active Recorder Selector */}
+        <div className="sidebar-networth-pill" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+            <label
+              htmlFor="active-member-select"
+              className="sidebar-networth-label"
+              style={{ margin: 0 }}
+            >
+              Pencatat Aktif
+            </label>
+            {cloudSession.cloudSyncAvailable && (
+              <span
+                className="badge badge-emerald"
+                style={{ padding: '1px 6px', fontSize: '0.65rem' }}
+                title="Tersinkronisasi otomatis antar anggota keluarga"
+              >
+                <CloudCheck size={11} weight="fill" aria-hidden="true" />
+                {cloudSession.status === 'syncing' ? 'Sync...' : 'Cloud'}
+              </span>
+            )}
+          </div>
+          <select
+            id="active-member-select"
+            className="select"
+            style={{ minHeight: 34, padding: '4px 8px', fontSize: '0.8rem', fontWeight: 600 }}
+            value={activeMember?.id ?? ''}
+            onChange={(e) => {
+              const picked = state.members.find((m) => m.id === e.target.value);
+              if (picked) {
+                updateSettings({ activeMemberId: picked.id, userName: picked.name });
+              }
+            }}
+          >
+            {state.members.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name} ({m.roleLabel})
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div className="sidebar-networth-pill">
-          <div className="sidebar-networth-label">Kekayaan Bersih</div>
+          <div className="sidebar-networth-label">Kekayaan Keluarga</div>
           <div className="sidebar-networth-value">
             {formatCurrency(netWorth, state.settings.currency, state.settings.privacyMode)}
           </div>
@@ -317,7 +369,7 @@ function ArthaWorkspace() {
             <div className="page-title-group">
               <h1 className="page-title">
                 {activeNav === 'overview'
-                  ? `${getGreetingID()}, ${state.settings.userName}`
+                  ? `${getGreetingID()}, ${activeMember?.name ?? state.settings.userName}`
                   : currentMeta.label}
               </h1>
               <p className="page-subtitle">{currentMeta.subtitle}</p>

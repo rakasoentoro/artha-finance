@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { CheckCircle, Lightbulb, Sparkle } from '@phosphor-icons/react';
+import { CheckCircle, Lightbulb, Sparkle, UsersThree } from '@phosphor-icons/react';
 import { useFinance } from '../context/FinanceContext';
 import {
   computeFinancialHealth,
@@ -7,6 +7,7 @@ import {
   formatCompactCurrency,
   formatCurrency,
   formatDateID,
+  getAccountBalance,
 } from '../utils/format';
 import { CashflowChart } from '../components/CashflowChart';
 import { CategoryIcon } from '../components/IconResolver';
@@ -20,6 +21,40 @@ export function AnalyticsPage() {
   const health = useMemo(() => computeFinancialHealth(state), [state]);
   const monthlySeries = useMemo(() => computeMonthlySeries(state.transactions, 6), [state.transactions]);
   const catMap = useMemo(() => new Map(state.categories.map((c) => [c.id, c])), [state.categories]);
+  const accMap = useMemo(() => new Map(state.accounts.map((a) => [a.id, a])), [state.accounts]);
+
+  // Member contribution breakdown across all unified family data
+  const memberAnalytics = useMemo(() => {
+    const totalIncomeAll = state.transactions
+      .filter((t) => t.type === 'income')
+      .reduce((s, t) => s + t.amount, 0);
+    const totalExpenseAll = state.transactions
+      .filter((t) => t.type === 'expense')
+      .reduce((s, t) => s + t.amount, 0);
+
+    return state.members.map((member) => {
+      let income = 0;
+      let expense = 0;
+      for (const tx of state.transactions) {
+        const txMem = tx.memberId ?? accMap.get(tx.accountId)?.ownerMemberId;
+        if (txMem !== member.id) continue;
+        if (tx.type === 'income') income += tx.amount;
+        if (tx.type === 'expense') expense += tx.amount;
+      }
+      const assets = state.accounts
+        .filter((a) => a.ownerMemberId === member.id)
+        .reduce((s, acc) => s + getAccountBalance(acc, state.transactions), 0);
+
+      return {
+        member,
+        income,
+        expense,
+        assets,
+        incomeShare: totalIncomeAll > 0 ? (income / totalIncomeAll) * 100 : 0,
+        expenseShare: totalExpenseAll > 0 ? (expense / totalExpenseAll) * 100 : 0,
+      };
+    });
+  }, [state.members, state.transactions, state.accounts, accMap]);
 
   // Day-of-week spending habits
   const weekdaySpending = useMemo(() => {
@@ -31,7 +66,6 @@ export function AnalyticsPage() {
       totals[dow].total += tx.amount;
       totals[dow].count += 1;
     }
-    // Reorder Mon -> Sun
     return [totals[1], totals[2], totals[3], totals[4], totals[5], totals[6], totals[0]];
   }, [state.transactions]);
 
@@ -93,9 +127,9 @@ export function AnalyticsPage() {
       <section className="card">
         <div className="card-header">
           <div>
-            <h2 className="card-title">Skor Kesehatan Finansial</h2>
+            <h2 className="card-title">Skor Kesehatan Finansial Keluarga</h2>
             <p className="card-description">
-              Evaluasi otomatis dari rasio tabungan, disiplin anggaran, cadangan dana, dan proporsi kewajiban.
+              Evaluasi gabungan dari seluruh sumber dana, rasio tabungan, kepatuhan anggaran, dan cadangan darurat.
             </p>
           </div>
           <span
@@ -116,14 +150,7 @@ export function AnalyticsPage() {
             role="img"
             aria-label={`Skor kesehatan finansial ${health.score} dari 100, kategori ${health.grade}`}
           >
-            <circle
-              cx="84"
-              cy="84"
-              r={radius}
-              fill="none"
-              stroke="var(--bg-subtle)"
-              strokeWidth="14"
-            />
+            <circle cx="84" cy="84" r={radius} fill="none" stroke="var(--bg-subtle)" strokeWidth="14" />
             <circle
               cx="84"
               cy="84"
@@ -233,13 +260,108 @@ export function AnalyticsPage() {
         </div>
       </section>
 
+      {/* Family Member Attribution Breakdown */}
+      <section className="card">
+        <div className="card-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="kpi-icon-box" style={{ width: 34, height: 34 }}>
+              <UsersThree size={18} weight="duotone" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="card-title">Kontribusi & Pengeluaran per Anggota Keluarga</h2>
+              <p className="card-description">
+                Transparansi arus masuk, keluar, dan saldo aset masing-masing sumber dana dalam satu buku keluarga.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid-3">
+          {memberAnalytics.map(({ member, income, expense, assets, incomeShare, expenseShare }) => (
+            <div
+              key={member.id}
+              style={{
+                padding: '16px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 'var(--radius-full)',
+                    background: member.color,
+                    color: '#FFFFFF',
+                    display: 'grid',
+                    placeItems: 'center',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    flexShrink: 0,
+                  }}
+                  aria-hidden="true"
+                >
+                  {member.name.slice(0, 2).toUpperCase()}
+                </span>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{member.name}</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{member.roleLabel}</div>
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Total Saldo Dompet</div>
+                <div className="mono-num" style={{ fontSize: '1.1rem', fontWeight: 700, marginTop: 2 }}>
+                  {formatCurrency(assets, currency, privacyMode)}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', marginBottom: 4 }}>
+                    <span style={{ color: 'var(--text-secondary)' }}>Pemasukan ({incomeShare.toFixed(0)}%)</span>
+                    <strong className="mono-num" style={{ color: 'var(--accent-emerald)' }}>
+                      +{formatCompactCurrency(income, currency, privacyMode)}
+                    </strong>
+                  </div>
+                  <div className="progress-track" style={{ height: 5 }}>
+                    <div
+                      className="progress-fill"
+                      style={{ width: `${Math.min(100, incomeShare)}%`, background: 'var(--accent-emerald)' }}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', marginBottom: 4 }}>
+                    <span style={{ color: 'var(--text-secondary)' }}>Pengeluaran ({expenseShare.toFixed(0)}%)</span>
+                    <strong className="mono-num">-{formatCompactCurrency(expense, currency, privacyMode)}</strong>
+                  </div>
+                  <div className="progress-track" style={{ height: 5 }}>
+                    <div
+                      className="progress-fill"
+                      style={{ width: `${Math.min(100, expenseShare)}%`, background: member.color }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* Cashflow + Weekday Pattern */}
       <div className="grid-overview-main">
         <section className="card">
           <div className="card-header">
             <div>
               <h2 className="card-title">Tren Arus Kas 6 Bulan</h2>
-              <p className="card-description">Perbandingan agregat pemasukan, pengeluaran, dan surplus.</p>
+              <p className="card-description">Perbandingan agregat pemasukan, pengeluaran, dan surplus keluarga.</p>
             </div>
           </div>
           <CashflowChart data={monthlySeries} currency={currency} privacyMode={privacyMode} />
@@ -317,7 +439,7 @@ export function AnalyticsPage() {
           <div className="card-header">
             <div>
               <h2 className="card-title">Peringkat Kategori Pengeluaran</h2>
-              <p className="card-description">Akumulasi total pengeluaran per kategori.</p>
+              <p className="card-description">Akumulasi total pengeluaran keluarga per kategori.</p>
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

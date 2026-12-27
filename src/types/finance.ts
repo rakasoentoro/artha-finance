@@ -20,6 +20,15 @@ export type NavSection =
   | 'analytics'
   | 'settings';
 
+export interface FamilyMember {
+  id: string;
+  name: string;
+  roleLabel: string;
+  email?: string;
+  color: string;
+  isSharedPool?: boolean;
+}
+
 export interface Category {
   id: string;
   name: string;
@@ -33,6 +42,8 @@ export interface Account {
   name: string;
   institution: string;
   type: AccountType;
+  /** Family member who owns this funding source (or shared family pool) */
+  ownerMemberId: string;
   /** Starting/opening balance before recorded transactions, or direct adjusted offset */
   initialBalance: number;
   /** Optional credit limit when type === 'credit' */
@@ -51,6 +62,8 @@ export interface Transaction {
   merchant?: string;
   categoryId: string;
   accountId: string;
+  /** Family member who earned, spent, or owns the funding source for this entry */
+  memberId?: string;
   /** Destination account when type === 'transfer' */
   toAccountId?: string;
   notes?: string;
@@ -97,10 +110,13 @@ export interface AppSettings {
   colorScheme: ColorSchemePreference;
   privacyMode: boolean;
   userName: string;
+  familyName: string;
+  activeMemberId: string;
   monthlyIncomeTarget: number;
 }
 
 export interface FinanceState {
+  members: FamilyMember[];
   accounts: Account[];
   categories: Category[];
   transactions: Transaction[];
@@ -108,6 +124,16 @@ export interface FinanceState {
   goals: SavingsGoal[];
   recurring: RecurringItem[];
   settings: AppSettings;
+}
+
+export type CloudSyncStatus = 'local' | 'syncing' | 'synced' | 'error';
+
+export interface CloudSessionInfo {
+  cloudSyncAvailable: boolean;
+  authenticatedEmail: string | null;
+  status: CloudSyncStatus;
+  lastSyncedAt: string | null;
+  lastUpdatedBy: string | null;
 }
 
 export interface ToastMessage {

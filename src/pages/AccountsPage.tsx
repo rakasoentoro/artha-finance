@@ -17,12 +17,13 @@ interface AccountsPageProps {
   onQuickTransfer: (fromAccountId: string) => void;
 }
 
-const SWATCH_COLORS = ['#0F172A', '#059669', '#0284C7', '#0D9488', '#B45309', '#475569'];
+const SWATCH_COLORS = ['#2563EB', '#059669', '#0284C7', '#0D9488', '#D97706', '#64748B'];
 
 export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
   const { state, addAccount, updateAccount, deleteAccount } = useFinance();
   const { currency, privacyMode } = state.settings;
 
+  const [memberFilter, setMemberFilter] = useState<string>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Account | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Account | null>(null);
@@ -31,6 +32,7 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
   const [name, setName] = useState('');
   const [institution, setInstitution] = useState('');
   const [type, setType] = useState<AccountType>('bank');
+  const [ownerMemberId, setOwnerMemberId] = useState('');
   const [targetBalance, setTargetBalance] = useState('');
   const [creditLimit, setCreditLimit] = useState('');
   const [lastFour, setLastFour] = useState('');
@@ -38,6 +40,7 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
   const [submitted, setSubmitted] = useState(false);
 
   const curMonth = getCurrentMonthKey();
+  const memberMap = useMemo(() => new Map(state.members.map((m) => [m.id, m])), [state.members]);
 
   const enriched = useMemo(() => {
     return state.accounts.map((acc) => {
@@ -53,15 +56,23 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
           if (tx.toAccountId === acc.id) monthlyIn += tx.amount;
         }
       }
-      return { ...acc, balance, monthlyIn, monthlyOut };
+      return { ...acc, balance, monthlyIn, monthlyOut, owner: memberMap.get(acc.ownerMemberId) };
     });
-  }, [state.accounts, state.transactions, curMonth]);
+  }, [state.accounts, state.transactions, curMonth, memberMap]);
+
+  const visibleAccounts = useMemo(
+    () =>
+      memberFilter === 'all'
+        ? enriched
+        : enriched.filter((acc) => acc.ownerMemberId === memberFilter),
+    [enriched, memberFilter]
+  );
 
   const { totalAssets, totalLiabilities, allocation } = useMemo(() => {
     let assets = 0;
     let liabilities = 0;
     const groups: Record<string, number> = { bank: 0, investment: 0, ewallet: 0, cash: 0 };
-    for (const acc of enriched) {
+    for (const acc of visibleAccounts) {
       if (acc.balance >= 0) {
         assets += acc.balance;
         if (acc.type in groups) groups[acc.type] += acc.balance;
@@ -70,13 +81,16 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
       }
     }
     return { totalAssets: assets, totalLiabilities: liabilities, allocation: groups };
-  }, [enriched]);
+  }, [visibleAccounts]);
 
   const openCreate = () => {
     setEditing(null);
     setName('');
     setInstitution('');
     setType('bank');
+    setOwnerMemberId(
+      memberFilter !== 'all' ? memberFilter : (state.settings.activeMemberId || state.members[0]?.id || '')
+    );
     setTargetBalance('0');
     setCreditLimit('');
     setLastFour('');
@@ -90,6 +104,7 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
     setName(acc.name);
     setInstitution(acc.institution);
     setType(acc.type);
+    setOwnerMemberId(acc.ownerMemberId);
     setTargetBalance(String(acc.balance));
     setCreditLimit(acc.creditLimit ? String(acc.creditLimit) : '');
     setLastFour(acc.lastFour ?? '');
@@ -105,15 +120,16 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
     if (!name.trim() || !Number.isFinite(parsedBal)) return;
 
     const parsedLimit = creditLimit ? Number(creditLimit) : undefined;
+    const finalOwner = ownerMemberId || state.members[0]?.id || 'mem-shared';
 
     if (editing) {
-      // Adjust initialBalance so the live balance equals desired targetBalance
       const currentLive = getAccountBalance(editing, state.transactions);
       const delta = parsedBal - currentLive;
       updateAccount(editing.id, {
         name: name.trim(),
         institution: institution.trim() || ACCOUNT_TYPE_LABELS[type],
         type,
+        ownerMemberId: finalOwner,
         initialBalance: editing.initialBalance + delta,
         creditLimit: type === 'credit' ? parsedLimit : undefined,
         lastFour: lastFour.trim() || undefined,
@@ -124,6 +140,7 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
         name: name.trim(),
         institution: institution.trim() || ACCOUNT_TYPE_LABELS[type],
         type,
+        ownerMemberId: finalOwner,
         initialBalance: parsedBal,
         creditLimit: type === 'credit' ? parsedLimit : undefined,
         lastFour: lastFour.trim() || undefined,
@@ -143,19 +160,51 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+      {/* Member Filter Pills */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <div className="segmented" role="group" aria-label="Filter pemilik sumber dana">
+          <button
+            type="button"
+            className="segmented-btn"
+            aria-pressed={memberFilter === 'all'}
+            onClick={() => setMemberFilter('all')}
+          >
+            Semua Sumber ({enriched.length})
+          </button>
+          {state.members.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className="segmented-btn"
+              aria-pressed={memberFilter === m.id}
+              onClick={() => setMemberFilter(m.id)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <span className="legend-dot" style={{ background: m.color, borderRadius: 99 }} aria-hidden="true" />
+              {m.name}
+            </button>
+          ))}
+        </div>
+
+        <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
+          <Plus size={15} weight="bold" aria-hidden="true" />
+          Tambah Dompet
+        </button>
+      </div>
+
       {/* Net Worth Composition Card */}
       <section className="card">
         <div className="card-header" style={{ marginBottom: 'var(--space-4)' }}>
           <div>
-            <h2 className="card-title">Komposisi Kekayaan & Dompet</h2>
+            <h2 className="card-title">
+              {memberFilter === 'all'
+                ? `Komposisi Kekayaan ${state.settings.familyName}`
+                : `Dompet & Sumber Dana — ${memberMap.get(memberFilter)?.name ?? ''}`}
+            </h2>
             <p className="card-description">
-              Total kekayaan bersih lintas rekening bank, e-wallet, investasi, tunai, dan kewajiban.
+              Seluruh sumber dana anggota tetap dihitung dalam satu pembukuan keluarga terpadu.
             </p>
           </div>
-          <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
-            <Plus size={15} weight="bold" aria-hidden="true" />
-            Tambah Dompet
-          </button>
         </div>
 
         <div className="grid-3" style={{ marginBottom: 'var(--space-5)' }}>
@@ -184,7 +233,12 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
             </div>
             <div
               className="mono-num"
-              style={{ fontSize: '1.3rem', fontWeight: 700, color: totalLiabilities > 0 ? 'var(--accent-rose)' : 'var(--text-secondary)', marginTop: 4 }}
+              style={{
+                fontSize: '1.3rem',
+                fontWeight: 700,
+                color: totalLiabilities > 0 ? 'var(--accent-rose)' : 'var(--text-secondary)',
+                marginTop: 4,
+              }}
             >
               {formatCurrency(totalLiabilities, currency, privacyMode)}
             </div>
@@ -233,7 +287,7 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
 
       {/* Account Cards Grid */}
       <section className="grid-3" aria-label="Daftar Dompet dan Rekening">
-        {enriched.map((acc) => {
+        {visibleAccounts.map((acc) => {
           const isCredit = acc.type === 'credit';
           const usedCredit = isCredit ? Math.max(0, -acc.balance) : 0;
           const creditRatio = isCredit && acc.creditLimit ? Math.min(1, usedCredit / acc.creditLimit) : 0;
@@ -251,28 +305,40 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
                   <AccountTypeIcon type={acc.type} size={20} />
                 </div>
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <h3
-                    style={{
-                      fontSize: '0.9375rem',
-                      fontWeight: 700,
-                      lineHeight: 1.25,
-                    }}
-                  >
+                  <h3 style={{ fontSize: '0.9375rem', fontWeight: 700, lineHeight: 1.25 }}>
                     {acc.name}
                   </h3>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
-                    <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                      {acc.institution} {acc.lastFour ? `· ••${acc.lastFour}` : ''}
-                    </span>
-                    <span className="badge badge-neutral" style={{ padding: '1px 7px', fontSize: '0.68rem' }}>
-                      {ACCOUNT_TYPE_LABELS[acc.type]}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                    {acc.owner && (
+                      <span
+                        className="badge badge-neutral"
+                        style={{ padding: '1px 8px', fontSize: '0.68rem', fontWeight: 600 }}
+                      >
+                        <span
+                          className="legend-dot"
+                          style={{ width: 6, height: 6, borderRadius: 99, background: acc.owner.color }}
+                          aria-hidden="true"
+                        />
+                        {acc.owner.name}
+                      </span>
+                    )}
+                    <span style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                      {ACCOUNT_TYPE_LABELS[acc.type]} {acc.lastFour ? `· ••${acc.lastFour}` : ''}
                     </span>
                   </div>
                 </div>
               </div>
 
               <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                <div
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: 600,
+                    color: 'var(--text-muted)',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.05em',
+                  }}
+                >
                   {isCredit && acc.balance < 0 ? 'Tagihan Berjalan' : 'Saldo Saat Ini'}
                 </div>
                 <div
@@ -387,7 +453,7 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
       <ModalDialog
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? 'Edit & Sesuaikan Saldo Dompet' : 'Tambah Dompet / Rekening Baru'}
+        title={editing ? 'Edit & Sesuaikan Saldo Dompet' : 'Tambah Dompet / Sumber Dana Baru'}
       >
         <form onSubmit={handleSubmit} noValidate>
           <div className="dialog-body form-grid">
@@ -401,7 +467,7 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
                   type="text"
                   required
                   className="input"
-                  placeholder="Contoh: BCA Utama / GoPay"
+                  placeholder="Contoh: BCA Ayah / Jago Ibu"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   aria-invalid={submitted && !name.trim() ? 'true' : 'false'}
@@ -412,6 +478,26 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
                 </div>
               </div>
 
+              <div className="field">
+                <label htmlFor="acc-owner" className="field-label">
+                  Pemilik Sumber Dana
+                </label>
+                <select
+                  id="acc-owner"
+                  className="select"
+                  value={ownerMemberId}
+                  onChange={(e) => setOwnerMemberId(e.target.value)}
+                >
+                  {state.members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.roleLabel})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="form-row-2">
               <div className="field">
                 <label htmlFor="acc-type" className="field-label">
                   Jenis Akun
@@ -429,9 +515,7 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
                   <option value="credit">Kartu Kredit</option>
                 </select>
               </div>
-            </div>
 
-            <div className="form-row-2">
               <div className="field">
                 <label htmlFor="acc-inst" className="field-label">
                   Institusi / Bank
@@ -443,20 +527,6 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
                   placeholder="Bank Mandiri, Bibit, OVO..."
                   value={institution}
                   onChange={(e) => setInstitution(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="acc-last4" className="field-label">
-                  4 Digit Akhir / Kode <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(opsional)</span>
-                </label>
-                <input
-                  id="acc-last4"
-                  type="text"
-                  maxLength={6}
-                  className="input mono-num"
-                  placeholder="4821"
-                  value={lastFour}
-                  onChange={(e) => setLastFour(e.target.value)}
                 />
               </div>
             </div>
@@ -479,7 +549,7 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
                 />
               </div>
 
-              {type === 'credit' && (
+              {type === 'credit' ? (
                 <div className="field">
                   <label htmlFor="acc-limit" className="field-label">
                     Limit Kartu Kredit
@@ -493,6 +563,21 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
                     placeholder="25000000"
                     value={creditLimit}
                     onChange={(e) => setCreditLimit(e.target.value)}
+                  />
+                </div>
+              ) : (
+                <div className="field">
+                  <label htmlFor="acc-last4" className="field-label">
+                    4 Digit Akhir / Kode <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(opsional)</span>
+                  </label>
+                  <input
+                    id="acc-last4"
+                    type="text"
+                    maxLength={6}
+                    className="input mono-num"
+                    placeholder="4821"
+                    value={lastFour}
+                    onChange={(e) => setLastFour(e.target.value)}
                   />
                 </div>
               )}
@@ -540,7 +625,7 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
           if (confirmDelete) deleteAccount(confirmDelete.id);
         }}
         title="Hapus Dompet?"
-        message={`Dompet "${confirmDelete?.name ?? ''}" akan dihapus dari daftar akun Anda.`}
+        message={`Dompet "${confirmDelete?.name ?? ''}" akan dihapus dari daftar akun keluarga.`}
         confirmLabel="Hapus"
       />
     </div>
