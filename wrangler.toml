@@ -2,9 +2,10 @@ name = "artha-finance"
 compatibility_date = "2026-01-01"
 pages_build_output_dir = "dist"
 
-# Bind Cloudflare D1 database named "artha-family-db" with binding "DB"
-# Update database_id after running: wrangler d1 create artha-family-db
+[vars]
+ALLOWED_EMAILS = "sweetylatte91@gmail.com"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "artha-family-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "c22a0b1f-121d-497d-a71a-ff852c31b817"

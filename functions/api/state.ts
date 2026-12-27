@@ -9,6 +9,7 @@ interface D1DatabaseLike {
 
 interface Env {
   DB?: D1DatabaseLike;
+  ALLOWED_EMAILS?: string;
 }
 
 interface PagesContext {
@@ -26,6 +27,7 @@ interface LedgerRow {
 
 const LEDGER_ID = 'family-primary';
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024; // 2 MiB safety cap
+const DEFAULT_ALLOWED_EMAILS = ['sweetylatte91@gmail.com'];
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -35,6 +37,39 @@ function jsonResponse(body: unknown, status = 200): Response {
       'Cache-Control': 'no-store',
     },
   });
+}
+
+function verifyFamilyAccess(context: PagesContext): { ok: true; email: string } | { ok: false; response: Response } {
+  const emailHeader = context.request.headers.get('Cf-Access-Authenticated-User-Email');
+  const jwtHeader = context.request.headers.get('Cf-Access-Jwt-Assertion');
+  const email = emailHeader ? emailHeader.trim().toLowerCase() : null;
+
+  if (!email || !jwtHeader) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        { error: 'Akses ditolak: autentikasi Cloudflare Access diperlukan.' },
+        401
+      ),
+    };
+  }
+
+  const allowedList = (context.env?.ALLOWED_EMAILS ?? DEFAULT_ALLOWED_EMAILS.join(','))
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (!allowedList.includes(email)) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        { error: 'Akses ditolak: email tidak terdaftar dalam daftar keluarga.' },
+        403
+      ),
+    };
+  }
+
+  return { ok: true, email };
 }
 
 async function ensureTable(db: D1DatabaseLike): Promise<void> {
@@ -57,6 +92,9 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
   if (!db) {
     return jsonResponse({ cloudSyncAvailable: false, error: 'D1 database binding not configured' }, 503);
   }
+
+  const authCheck = verifyFamilyAccess(context);
+  if (!authCheck.ok) return authCheck.response;
 
   try {
     await ensureTable(db);
@@ -101,6 +139,9 @@ export const onRequestPut = async (context: PagesContext): Promise<Response> => 
     return jsonResponse({ cloudSyncAvailable: false, error: 'D1 database binding not configured' }, 503);
   }
 
+  const authCheck = verifyFamilyAccess(context);
+  if (!authCheck.ok) return authCheck.response;
+
   try {
     const rawText = await context.request.text();
     if (rawText.length > MAX_PAYLOAD_BYTES) {
@@ -113,7 +154,6 @@ export const onRequestPut = async (context: PagesContext): Promise<Response> => 
         transactions?: unknown[];
         categories?: unknown[];
       };
-      baseVersion?: number;
     };
 
     if (
@@ -127,8 +167,7 @@ export const onRequestPut = async (context: PagesContext): Promise<Response> => 
 
     await ensureTable(db);
 
-    const actorEmail =
-      context.request.headers.get('Cf-Access-Authenticated-User-Email') ?? 'anggota-keluarga';
+    const actorEmail = authCheck.email;
     const nowIso = new Date().toISOString();
     const stateJson = JSON.stringify(parsed.state);
 

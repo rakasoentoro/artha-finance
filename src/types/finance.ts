@@ -129,7 +129,10 @@ export interface FinanceState {
 export type CloudSyncStatus = 'local' | 'syncing' | 'synced' | 'error';
 
 export interface CloudSessionInfo {
+  checking: boolean;
   cloudSyncAvailable: boolean;
+  authenticated: boolean;
+  authorized: boolean;
   authenticatedEmail: string | null;
   status: CloudSyncStatus;
   lastSyncedAt: string | null;

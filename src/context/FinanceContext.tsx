@@ -154,7 +154,10 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<FinanceState>(loadInitialState);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [cloudSession, setCloudSession] = useState<CloudSessionInfo>({
+    checking: true,
     cloudSyncAvailable: false,
+    authenticated: false,
+    authorized: false,
     authenticatedEmail: null,
     status: 'local',
     lastSyncedAt: null,
@@ -229,26 +232,53 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     try {
       const meRes = await fetch('/api/me', { cache: 'no-store' });
       const contentType = meRes.headers.get('content-type') ?? '';
-      if (!meRes.ok || !contentType.includes('application/json')) return;
+      if (!meRes.ok || !contentType.includes('application/json')) {
+        setCloudSession((prev) => ({ ...prev, checking: false, cloudSyncAvailable: false, status: 'local' }));
+        return;
+      }
 
       const me = (await meRes.json()) as {
         authenticated: boolean;
+        authorized: boolean;
         email: string | null;
         cloudSyncAvailable: boolean;
       };
 
       if (!me.cloudSyncAvailable) {
-        setCloudSession((prev) => ({
-          ...prev,
+        setCloudSession({
+          checking: false,
+          authenticated: me.authenticated,
+          authorized: me.authorized,
           authenticatedEmail: me.email,
           cloudSyncAvailable: false,
           status: 'local',
-        }));
+          lastSyncedAt: null,
+          lastUpdatedBy: null,
+        });
+        return;
+      }
+
+      // Fail-closed: if deployed with D1 cloud backend but visitor is not verified via Cloudflare Access allowlist
+      if (!me.authorized) {
+        cloudReadyRef.current = false;
+        setCloudSession({
+          checking: false,
+          authenticated: me.authenticated,
+          authorized: false,
+          authenticatedEmail: null,
+          cloudSyncAvailable: true,
+          status: 'error',
+          lastSyncedAt: null,
+          lastUpdatedBy: null,
+        });
         return;
       }
 
       setCloudSession((prev) => ({
         ...prev,
+        checking: false,
+        authenticated: true,
+        authorized: true,
         authenticatedEmail: me.email,
         cloudSyncAvailable: true,
         status: 'syncing',
@@ -267,7 +297,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       if (payload.initialized && payload.state) {
         const normalized = normalizeFinanceState(payload.state);
-        // Auto-select member matching Cloudflare Access email
         if (me.email) {
           const matched = normalized.members.find(
             (m) => m.email?.toLowerCase() === me.email?.toLowerCase()
@@ -280,6 +309,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         skipNextUploadRef.current = true;
         setState(normalized);
         setCloudSession({
+          checking: false,
+          authenticated: true,
+          authorized: true,
           cloudSyncAvailable: true,
           authenticatedEmail: me.email,
           status: 'synced',
@@ -287,7 +319,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           lastUpdatedBy: payload.updatedBy,
         });
       } else {
-        // First time initializing D1 database with current state
         setState((current) => {
           void uploadStateToCloud(current);
           return current;
@@ -295,6 +326,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       }
     } catch {
       // Running locally without Cloudflare Pages Functions — remain gracefully in local mode
+      setCloudSession((prev) => ({ ...prev, checking: false, cloudSyncAvailable: false, status: 'local' }));
     }
   }, [uploadStateToCloud]);
 

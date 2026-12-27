@@ -7,6 +7,7 @@ import {
   EyeSlash,
   GearSix,
   List,
+  LockKey,
   Plus,
   Receipt,
   Repeat,
@@ -322,6 +323,81 @@ function ArthaWorkspace() {
   );
 
   const drawerDialogProps = { closedby: 'any' } as Record<string, string>;
+
+  if (cloudSession.checking) {
+    return (
+      <div
+        style={{
+          minHeight: '100dvh',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 'var(--space-6)',
+        }}
+      >
+        <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+          Memverifikasi akses keluarga...
+        </div>
+      </div>
+    );
+  }
+
+  if (cloudSession.cloudSyncAvailable && !cloudSession.authorized) {
+    return (
+      <main
+        style={{
+          minHeight: '100dvh',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 'var(--space-6)',
+        }}
+      >
+        <section
+          className="card"
+          style={{
+            maxWidth: 440,
+            width: '100%',
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 'var(--space-4)',
+            padding: 'var(--space-8)',
+          }}
+        >
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: 'var(--radius-lg)',
+              background: 'var(--bg-subtle)',
+              color: 'var(--text-primary)',
+              display: 'grid',
+              placeItems: 'center',
+            }}
+          >
+            <LockKey size={28} weight="duotone" aria-hidden="true" />
+          </div>
+          <div>
+            <h1 style={{ fontSize: '1.25rem', fontWeight: 800, letterSpacing: '-0.025em' }}>
+              Akses Khusus Keluarga
+            </h1>
+            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginTop: 8, lineHeight: 1.6 }}>
+              {cloudSession.authenticated
+                ? 'Email Anda tidak terdaftar dalam daftar akses keluarga Artha.'
+                : 'Halaman ini terkunci untuk anggota keluarga terdaftar. Silakan masuk melalui verifikasi OTP Cloudflare Access.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => window.location.reload()}
+          >
+            Muat Ulang & Verifikasi
+          </button>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <div className="app-shell">
