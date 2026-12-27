@@ -1821,7 +1821,7 @@ dialog.mobile-drawer::backdrop {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     align-items: center;
-    height: 66px;
+    min-height: calc(64px + env(safe-area-inset-bottom, 0px));
     padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
     background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
     backdrop-filter: blur(14px);
@@ -1862,6 +1862,43 @@ dialog.mobile-drawer::backdrop {
   }
 }
 
+/* Compact Spreadsheet Backup Menu & Profile Shortcut */
+.spreadsheet-menu-compact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 480px;
+}
+
+.spreadsheet-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.spreadsheet-actions-grid .btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.spreadsheet-link-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.profile-settings-link {
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.profile-settings-link:hover {
+  border-color: var(--border-strong);
+  background-color: var(--bg-subtle);
+}
+
 @media (max-width: 600px) {
   .bills-due-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1877,4 +1914,5 @@ dialog.mobile-drawer::backdrop {
     height: 62px;
   }
 }
+
 

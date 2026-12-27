@@ -18,6 +18,7 @@ export type NavSection =
   | 'goals'
   | 'recurring'
   | 'analytics'
+  | 'profile'
   | 'settings';
 
 export interface FamilyMember {
@@ -122,6 +123,7 @@ export interface AppSettings {
   familyName: string;
   activeMemberId: string;
   monthlyIncomeTarget: number;
+  spreadsheetUrl?: string;
 }
 
 export interface FinanceState {

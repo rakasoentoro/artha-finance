@@ -12,9 +12,9 @@ import {
   Plus,
   Receipt,
   Repeat,
-  SignOut,
   SquaresFour,
   Target,
+  UserCircle,
   Wallet,
   X,
 } from '@phosphor-icons/react';
@@ -29,6 +29,7 @@ import { BudgetsPage } from './pages/BudgetsPage';
 import { GoalsPage } from './pages/GoalsPage';
 import { RecurringPage } from './pages/RecurringPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TransactionModal } from './components/TransactionModal';
 import { ReceiptScannerModal, type ReceiptPrefill } from './components/ReceiptScannerModal';
@@ -96,9 +97,16 @@ const NAV_ITEMS: NavMeta[] = [
     icon: ChartBar,
   },
   {
+    id: 'profile',
+    label: 'Profil',
+    subtitle: 'Identitas akun, foto profil, kode sambung pasangan, dan anggota keluarga.',
+    group: 'Sistem',
+    icon: UserCircle,
+  },
+  {
     id: 'settings',
     label: 'Pengaturan',
-    subtitle: 'Anggota keluarga, tema tampilan, mata uang, kategori, dan backup.',
+    subtitle: 'Keamanan PIN/biometrik, tema, mata uang, kategori, dan backup spreadsheet.',
     group: 'Sistem',
     icon: GearSix,
   },
@@ -117,7 +125,6 @@ function ArthaWorkspace() {
     state,
     cloudSession,
     syncFromCloud,
-    logoutCloudSession,
     togglePrivacyMode,
     updateSettings,
     pushToast,
@@ -520,18 +527,6 @@ function ArthaWorkspace() {
               )}
             </button>
 
-            {cloudSession.cloudSyncAvailable && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-icon hide-sm"
-                onClick={() => void logoutCloudSession()}
-                aria-label="Keluar dari perangkat ini"
-                title="Keluar (kunci aplikasi)"
-              >
-                <SignOut size={18} weight="duotone" aria-hidden="true" />
-              </button>
-            )}
-
             <button
               type="button"
               id="global-add-tx-btn"
@@ -626,6 +621,7 @@ function ArthaWorkspace() {
           {activeNav === 'goals' && <GoalsPage />}
           {activeNav === 'recurring' && <RecurringPage />}
           {activeNav === 'analytics' && <AnalyticsPage />}
+          {activeNav === 'profile' && <ProfilePage onNavigate={handleNavigate} />}
           {activeNav === 'settings' && <SettingsPage />}
         </main>
       </div>
@@ -671,8 +667,8 @@ function ArthaWorkspace() {
         <button
           type="button"
           className="bottom-nav-btn"
-          aria-current={activeNav === 'settings' ? 'page' : undefined}
-          onClick={() => handleNavigate('settings')}
+          aria-current={activeNav === 'profile' ? 'page' : undefined}
+          onClick={() => handleNavigate('profile')}
         >
           <UserAvatar
             name={cloudSession.user?.name ?? activeMember?.name ?? 'User'}

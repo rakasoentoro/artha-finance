@@ -1,38 +1,37 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowsClockwise,
-  Camera,
+  ArrowSquareOut,
   CloudCheck,
-  Copy,
   Desktop,
   DownloadSimple,
-  EnvelopeSimple,
   EyeSlash,
+  FileCsv,
   Fingerprint,
   Key,
-  LinkBreak,
   LinkSimple,
   Moon,
-  PencilSimple,
   Plus,
   ShieldCheck,
   SignOut,
   Sun,
+  Table,
   Trash,
   UploadSimple,
-  UsersThree,
   WarningCircle,
 } from '@phosphor-icons/react';
 import { useFinance } from '../context/FinanceContext';
-import type { ColorSchemePreference, CurrencyCode, FamilyMember, FinanceState } from '../types/finance';
-import { downloadFile, exportTransactionsToCSV, getTodayYMD } from '../utils/format';
-import { compressImageToDataUrl } from '../utils/image';
+import type { ColorSchemePreference, CurrencyCode } from '../types/finance';
+import { downloadFile, getTodayYMD } from '../utils/format';
 import { detectPasskeySupport, registerDevicePasskey } from '../utils/passkey';
+import {
+  exportSpreadsheetTemplateCSV,
+  exportTransactionsToSpreadsheetCSV,
+  exportTransactionsToTSV,
+  isValidGoogleSheetsUrl,
+  parseSpreadsheetTransactions,
+} from '../utils/spreadsheet';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ModalDialog } from '../components/ModalDialog';
-import { UserAvatar } from '../components/UserAvatar';
-
-const MEMBER_COLORS = ['#3F6F7D', '#0D9488', '#059669', '#D97706', '#E11D48', '#0284C7'];
 
 export function SettingsPage() {
   const {
@@ -40,21 +39,14 @@ export function SettingsPage() {
     cloudSession,
     syncFromCloud,
     logoutCloudSession,
-    updateUserAvatar,
     updateSettings,
-    addMember,
-    updateMember,
-    deleteMember,
     addCategory,
-    importState,
+    addTransaction,
     clearAllData,
     pushToast,
   } = useFinance();
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const avatarInputRef = useRef<HTMLInputElement>(null);
-  const memberAvatarInputRef = useRef<HTMLInputElement>(null);
-  const [avatarBusy, setAvatarBusy] = useState(false);
+  const spreadsheetInputRef = useRef<HTMLInputElement>(null);
 
   const [systemPrefersDark, setSystemPrefersDark] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)').matches : false
@@ -70,32 +62,20 @@ export function SettingsPage() {
   const [pinError, setPinError] = useState<string | null>(null);
   const [pinBusy, setPinBusy] = useState(false);
 
-  // Family email linking state
-  const [connectCode, setConnectCode] = useState('');
-  const [connectError, setConnectError] = useState<string | null>(null);
-  const [connectBusy, setConnectBusy] = useState(false);
-  const [regenBusy, setRegenBusy] = useState(false);
-  const [confirmConnectOpen, setConfirmConnectOpen] = useState(false);
-  const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
-
-  // Member modal state
-  const [memberModalOpen, setMemberModalOpen] = useState(false);
-  const [editingMember, setEditingMember] = useState<FamilyMember | null>(null);
-  const [memName, setMemName] = useState('');
-  const [memRole, setMemRole] = useState('');
-  const [memEmail, setMemEmail] = useState('');
-  const [memColor, setMemColor] = useState(MEMBER_COLORS[0]);
-  const [memAvatar, setMemAvatar] = useState<string | undefined>(undefined);
-  const [memSubmitted, setMemSubmitted] = useState(false);
-  const [confirmDeleteMember, setConfirmDeleteMember] = useState<FamilyMember | null>(null);
-
   // New custom category form
   const [catName, setCatName] = useState('');
   const [catType, setCatType] = useState<'expense' | 'income'>('expense');
   const [catColor, setCatColor] = useState('#059669');
   const [catSubmitted, setCatSubmitted] = useState(false);
 
+  // Linked Google Sheets URL (null means unmodified draft -> derive from settings)
+  const [sheetUrlDraft, setSheetUrlDraft] = useState<string | null>(null);
+  const [sheetUrlError, setSheetUrlError] = useState<string | null>(null);
+
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
+
+  const currentSheetUrlValue = sheetUrlDraft ?? state.settings.spreadsheetUrl ?? '';
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -124,7 +104,7 @@ export function SettingsPage() {
       const res = await registerDevicePasskey({
         memberId: activeMember.id,
         memberName: activeMember.name,
-        promotion: false, // Management flow allows platform & external keys per Modern Web Guidance
+        promotion: false,
       });
       if (!res.ok) {
         if (!res.cancelled) {
@@ -155,33 +135,6 @@ export function SettingsPage() {
       pushToast({ title: 'Passkey perangkat dihapus', variant: 'warning' });
     } catch {
       pushToast({ title: 'Gagal menghapus passkey', variant: 'error' });
-    }
-  };
-
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setAvatarBusy(true);
-    try {
-      const dataUrl = await compressImageToDataUrl(file, 256, 0.82);
-      await updateUserAvatar(dataUrl);
-    } catch {
-      pushToast({ title: 'Gagal memproses foto profil', variant: 'error' });
-    } finally {
-      setAvatarBusy(false);
-    }
-  };
-
-  const handleMemberAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const dataUrl = await compressImageToDataUrl(file, 256, 0.82);
-      setMemAvatar(dataUrl);
-    } catch {
-      pushToast({ title: 'Gagal memproses foto anggota', variant: 'error' });
     }
   };
 
@@ -248,163 +201,6 @@ export function SettingsPage() {
     }
   };
 
-  const handleCopyInviteCode = async () => {
-    const code = cloudSession.family?.inviteCode;
-    if (!code) return;
-    try {
-      await navigator.clipboard.writeText(code);
-      pushToast({
-        title: 'Kode sambung disalin',
-        description: `Bagikan ${code} ke pasangan Anda agar pembukuan jadi satu.`,
-        variant: 'success',
-      });
-    } catch {
-      pushToast({
-        title: 'Gagal menyalin otomatis',
-        description: `Salin manual kode ini: ${code}`,
-        variant: 'info',
-      });
-    }
-  };
-
-  const handleRegenerateCode = async () => {
-    setRegenBusy(true);
-    try {
-      const res = await fetch('/api/family/regenerate-code', { method: 'POST' });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; inviteCode?: string };
-      if (!res.ok) {
-        pushToast({
-          title: 'Gagal memperbarui kode',
-          description: data.error ?? 'Coba lagi sebentar.',
-          variant: 'error',
-        });
-        return;
-      }
-      await syncFromCloud();
-      pushToast({
-        title: 'Kode sambung diperbarui',
-        description: `Kode baru: ${data.inviteCode ?? ''}`,
-        variant: 'success',
-      });
-    } catch {
-      pushToast({ title: 'Gagal menghubungi server', variant: 'error' });
-    } finally {
-      setRegenBusy(false);
-    }
-  };
-
-  const handleConnectSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setConnectError(null);
-    const cleaned = connectCode.trim().toUpperCase();
-    if (cleaned.length < 6) {
-      setConnectError('Masukkan kode sambung keluarga yang valid (contoh: ARTH-XXXXXX).');
-      return;
-    }
-    if (cloudSession.family?.inviteCode && cleaned === cloudSession.family.inviteCode.toUpperCase()) {
-      setConnectError('Kode ini milik pembukuan Anda sendiri.');
-      return;
-    }
-    setConfirmConnectOpen(true);
-  };
-
-  const executeConnectFamily = async () => {
-    setConfirmConnectOpen(false);
-    setConnectBusy(true);
-    setConnectError(null);
-    try {
-      const res = await fetch('/api/family/connect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ inviteCode: connectCode.trim().toUpperCase() }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        family?: { name?: string };
-      };
-      if (!res.ok) {
-        setConnectError(data.error ?? 'Gagal menyambungkan akun.');
-        return;
-      }
-      setConnectCode('');
-      await syncFromCloud();
-      pushToast({
-        title: 'Akun berhasil tersambung!',
-        description: `Sekarang Anda berbagi satu pembukuan dengan ${data.family?.name ?? 'pasangan Anda'}.`,
-        variant: 'success',
-      });
-    } catch {
-      setConnectError('Gagal menghubungi server. Periksa koneksi internet Anda.');
-    } finally {
-      setConnectBusy(false);
-    }
-  };
-
-  const executeDisconnectFamily = async () => {
-    setConfirmDisconnectOpen(false);
-    setConnectBusy(true);
-    try {
-      const res = await fetch('/api/family/disconnect', { method: 'POST' });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        pushToast({
-          title: 'Gagal memisahkan pembukuan',
-          description: data.error ?? 'Coba lagi sebentar.',
-          variant: 'error',
-        });
-        return;
-      }
-      await syncFromCloud();
-      pushToast({
-        title: 'Pembukuan dipisahkan',
-        description: 'Akun Anda kini menggunakan buku keuangan terpisah.',
-        variant: 'info',
-      });
-    } catch {
-      pushToast({ title: 'Gagal menghubungi server', variant: 'error' });
-    } finally {
-      setConnectBusy(false);
-    }
-  };
-
-  const openAddMember = () => {
-    setEditingMember(null);
-    setMemName('');
-    setMemRole('Anggota Keluarga');
-    setMemEmail('');
-    setMemColor(MEMBER_COLORS[state.members.length % MEMBER_COLORS.length]);
-    setMemSubmitted(false);
-    setMemberModalOpen(true);
-  };
-
-  const openEditMember = (m: FamilyMember) => {
-    setEditingMember(m);
-    setMemName(m.name);
-    setMemRole(m.roleLabel);
-    setMemEmail(m.email ?? '');
-    setMemColor(m.color);
-    setMemSubmitted(false);
-    setMemberModalOpen(true);
-  };
-
-  const handleSaveMember = (e: React.FormEvent) => {
-    e.preventDefault();
-    setMemSubmitted(true);
-    if (!memName.trim()) return;
-    const payload = {
-      name: memName.trim(),
-      roleLabel: memRole.trim() || 'Anggota',
-      email: memEmail.trim() || undefined,
-      color: memColor,
-    };
-    if (editingMember) {
-      updateMember(editingMember.id, payload);
-    } else {
-      addMember(payload);
-    }
-    setMemberModalOpen(false);
-  };
-
   const handleAddCategory = (e: React.FormEvent) => {
     e.preventDefault();
     setCatSubmitted(true);
@@ -419,47 +215,123 @@ export function SettingsPage() {
     setCatSubmitted(false);
   };
 
-  const handleExportJSON = () => {
-    downloadFile(
-      JSON.stringify(state, null, 2),
-      `artha-keluarga-backup-${getTodayYMD()}.json`,
-      'application/json'
-    );
-    pushToast({ title: 'Backup JSON berhasil diunduh', variant: 'success' });
+  // Spreadsheet Backup / Export / Import handlers
+  const handleExportSpreadsheet = () => {
+    const csv = exportTransactionsToSpreadsheetCSV(state);
+    downloadFile(csv, `artha-spreadsheet-${getTodayYMD()}.csv`, 'text/csv;charset=utf-8;');
+    pushToast({
+      title: 'Spreadsheet (.csv) berhasil diunduh',
+      description: 'Buka langsung di Google Sheets atau Microsoft Excel.',
+      variant: 'success',
+    });
   };
 
-  const handleExportCSV = () => {
-    const csv = exportTransactionsToCSV(state, state.transactions);
-    downloadFile(csv, `artha-keluarga-transaksi-${getTodayYMD()}.csv`, 'text/csv;charset=utf-8;');
-    pushToast({ title: 'CSV transaksi berhasil diunduh', variant: 'success' });
+  const handleDownloadTemplate = () => {
+    const csv = exportSpreadsheetTemplateCSV();
+    downloadFile(csv, 'artha-template-spreadsheet.csv', 'text/csv;charset=utf-8;');
+    pushToast({
+      title: 'Template spreadsheet diunduh',
+      description: 'Isi transaksi di Google Sheets / Excel lalu impor kembali.',
+      variant: 'info',
+    });
   };
 
-  const handleImportJSON = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCopyToGoogleSheets = async () => {
+    const tsv = exportTransactionsToTSV(state);
+    try {
+      await navigator.clipboard.writeText(tsv);
+      pushToast({
+        title: 'Data disalin untuk Google Sheets',
+        description: 'Tempel (Ctrl+V / Paste) pada sel A1 di Google Sheets.',
+        variant: 'success',
+      });
+    } catch {
+      pushToast({
+        title: 'Gunakan Ekspor Spreadsheet (.csv)',
+        description: 'Browser membatasi salin otomatis; silakan impor file .csv ke Google Sheets.',
+        variant: 'info',
+      });
+    }
+    const targetUrl =
+      state.settings.spreadsheetUrl && isValidGoogleSheetsUrl(state.settings.spreadsheetUrl)
+        ? state.settings.spreadsheetUrl
+        : 'https://sheets.new';
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleImportSpreadsheet = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
+    if (file.size > 5 * 1024 * 1024) {
+      pushToast({
+        title: 'File terlalu besar',
+        description: 'Maksimal ukuran file spreadsheet adalah 5 MB.',
+        variant: 'error',
+      });
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as FinanceState;
-        if (
-          !parsed ||
-          !Array.isArray(parsed.accounts) ||
-          !Array.isArray(parsed.transactions) ||
-          !Array.isArray(parsed.categories)
-        ) {
-          throw new Error('Struktur file tidak valid');
+        const raw = String(reader.result ?? '');
+        const { transactions, skipped } = parseSpreadsheetTransactions(raw, state);
+        if (transactions.length === 0) {
+          pushToast({
+            title: 'Tidak ada data valid ditemukan',
+            description: 'Pastikan format kolom sesuai template spreadsheet Artha (.csv / .tsv).',
+            variant: 'error',
+          });
+          return;
         }
-        importState(parsed);
+        for (const tx of transactions) {
+          addTransaction(tx);
+        }
+        pushToast({
+          title: `${transactions.length} transaksi diimpor dari spreadsheet`,
+          description: skipped > 0 ? `${skipped} baris kosong dilewati.` : 'Saldo dompet telah diperbarui.',
+          variant: 'success',
+        });
       } catch {
         pushToast({
-          title: 'Gagal mengimpor backup',
-          description: 'Pastikan file adalah backup JSON valid dari Artha.',
+          title: 'Gagal membaca file spreadsheet',
+          description: 'Pastikan file berformat CSV atau TSV yang valid.',
           variant: 'error',
         });
       }
     };
     reader.readAsText(file);
-    e.target.value = '';
+  };
+
+  const handleSaveSheetUrl = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = currentSheetUrlValue.trim();
+    if (!isValidGoogleSheetsUrl(trimmed)) {
+      setSheetUrlError('Gunakan tautan resmi Google Sheets (https://docs.google.com/spreadsheets/...).');
+      return;
+    }
+    setSheetUrlError(null);
+    updateSettings({ spreadsheetUrl: trimmed || undefined });
+    setSheetUrlDraft(null);
+    pushToast({
+      title: trimmed ? 'Tautan Google Sheets disimpan' : 'Tautan Google Sheets dihapus',
+      variant: 'success',
+    });
+  };
+
+  const handleLogout = async () => {
+    setConfirmLogoutOpen(false);
+    if (cloudSession.cloudSyncAvailable) {
+      await logoutCloudSession();
+    } else {
+      pushToast({
+        title: 'Mode penyimpanan lokal aktif',
+        description: 'Tidak ada sesi cloud aktif untuk dikeluarkan.',
+        variant: 'info',
+      });
+    }
   };
 
   const themeOptions: { id: ColorSchemePreference; label: string; icon: React.ReactNode }[] = [
@@ -481,301 +353,12 @@ export function SettingsPage() {
   ];
 
   const digitsOnly = (v: string) => v.replace(/\D/g, '').slice(0, 6);
+  const linkedSheetValid =
+    Boolean(state.settings.spreadsheetUrl) && isValidGoogleSheetsUrl(state.settings.spreadsheetUrl ?? '');
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', maxWidth: 880 }}>
-      {/* Profile Photo Upload Card (Item 17) */}
-      <section className="card">
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, minWidth: 0 }}>
-            <UserAvatar
-              name={cloudSession.user?.name ?? activeMember?.name ?? 'Pengguna'}
-              avatarUrl={cloudSession.user?.avatarUrl ?? activeMember?.avatarUrl}
-              color={activeMember?.color ?? '#3F6F7D'}
-              size={64}
-              rounded="squircle"
-            />
-            <div style={{ minWidth: 0 }}>
-              <h2 className="card-title" style={{ fontSize: '1.05rem' }}>
-                {cloudSession.user?.name ?? activeMember?.name ?? 'Profil Saya'}
-              </h2>
-              <p className="card-description">
-                {cloudSession.user?.email ?? 'Upload foto profil agar tampilan keluarga lebih personal.'}
-              </p>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            <input
-              ref={avatarInputRef}
-              type="file"
-              accept="image/*"
-              className="visually-hidden"
-              onChange={(e) => void handleAvatarUpload(e)}
-            />
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={avatarBusy}
-              onClick={() => avatarInputRef.current?.click()}
-            >
-              <Camera size={15} weight="duotone" aria-hidden="true" />
-              {avatarBusy ? 'Menyimpan...' : 'Upload Foto Profil'}
-            </button>
-            {(cloudSession.user?.avatarUrl || activeMember?.avatarUrl) && (
-              <button
-                type="button"
-                className="btn btn-danger-ghost btn-sm"
-                disabled={avatarBusy}
-                onClick={() => void updateUserAvatar(null)}
-              >
-                Hapus Foto
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Connected Email Account & Shared Bookkeeping */}
-      {cloudSession.cloudSyncAvailable && cloudSession.user && cloudSession.family && (
-        <section className="card">
-          <div className="card-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div
-                className="kpi-icon-box"
-                style={{ width: 34, height: 34, background: 'var(--accent-primary-soft)', color: 'var(--accent-primary)' }}
-              >
-                <LinkSimple size={19} weight="duotone" aria-hidden="true" />
-              </div>
-              <div>
-                <h2 className="card-title">Akun Email & Pembukuan Bersama</h2>
-                <p className="card-description">
-                  Sambungkan akun email Anda dan pasangan agar seluruh transaksi, dompet, dan laporan menjadi satu pembukuan.
-                </p>
-              </div>
-            </div>
-            <span className="badge badge-emerald">
-              <EnvelopeSimple size={12} weight="fill" aria-hidden="true" />
-              {cloudSession.user.role === 'owner' ? 'Pemilik Buku' : 'Tersambung'}
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-            {/* Current Logged-in Account + Invite Code Box */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                gap: 'var(--space-3)',
-              }}
-            >
-              <div
-                style={{
-                  padding: '14px 16px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 4,
-                }}
-              >
-                <div style={{ fontSize: '0.73rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                  Akun Anda Saat Ini
-                </div>
-                <div style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  {cloudSession.user.name}
-                </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
-                  {cloudSession.user.email}
-                </div>
-                <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                  Buku aktif: <strong style={{ color: 'var(--text-primary)' }}>{cloudSession.family.name}</strong>
-                </div>
-              </div>
-
-              <div
-                style={{
-                  padding: '14px 16px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: '0.73rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                    Kode Sambung Pasangan
-                  </div>
-                  <div
-                    className="mono-num"
-                    style={{
-                      fontSize: '1.25rem',
-                      fontWeight: 800,
-                      letterSpacing: '0.1em',
-                      color: 'var(--accent-primary)',
-                      marginTop: 2,
-                    }}
-                  >
-                    {cloudSession.family.inviteCode}
-                  </div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                    Bagikan kode ini ke pasangan saat daftar atau di menu Pengaturan mereka.
-                  </div>
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => void handleCopyInviteCode()}
-                  >
-                    <Copy size={14} weight="bold" aria-hidden="true" />
-                    Salin Kode
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={regenBusy}
-                    onClick={() => void handleRegenerateCode()}
-                  >
-                    <ArrowsClockwise size={14} weight="bold" aria-hidden="true" />
-                    {regenBusy ? 'Memperbarui...' : 'Buat Ulang'}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* List of Connected Email Accounts */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-                Akun Email yang Berbagi Pembukuan Ini ({cloudSession.family.connectedAccounts.length})
-              </div>
-              <ul style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {cloudSession.family.connectedAccounts.map((acc) => {
-                  const isMe = acc.id === cloudSession.user?.id;
-                  return (
-                    <li
-                      key={acc.id}
-                      style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        padding: '10px 12px',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--bg-subtle)',
-                      }}
-                    >
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                          {acc.name}{' '}
-                          {isMe && (
-                            <span style={{ fontSize: '0.72rem', color: 'var(--accent-primary)', fontWeight: 700 }}>
-                              (Anda)
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{acc.email}</div>
-                      </div>
-                      <span className={acc.role === 'owner' ? 'badge badge-emerald' : 'badge'}>
-                        {acc.role === 'owner' ? 'Pemilik' : 'Anggota'}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-
-            {/* Connect to Partner's Ledger Form */}
-            <form
-              onSubmit={handleConnectSubmit}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                paddingTop: 'var(--space-3)',
-                borderTop: '1px solid var(--border-subtle)',
-              }}
-              noValidate
-            >
-              <div>
-                <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Gabung ke Pembukuan Pasangan
-                </div>
-                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                  Sudah punya akun sendiri dan ingin menggabungkan pembukuan dengan pasangan? Masukkan kode sambung mereka di bawah.
-                </div>
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                <input
-                  id="connect-invite-code"
-                  type="text"
-                  className="input mono-num"
-                  placeholder="ARTH-XXXXXX"
-                  aria-label="Kode sambung keluarga pasangan"
-                  style={{
-                    maxWidth: 220,
-                    letterSpacing: '0.08em',
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                  }}
-                  value={connectCode}
-                  onChange={(e) => {
-                    setConnectCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12));
-                    if (connectError) setConnectError(null);
-                  }}
-                  disabled={connectBusy}
-                />
-                <button
-                  type="submit"
-                  className="btn btn-secondary btn-sm"
-                  style={{ minHeight: 38 }}
-                  disabled={connectBusy || connectCode.trim().length < 6}
-                >
-                  <LinkSimple size={15} weight="bold" aria-hidden="true" />
-                  {connectBusy ? 'Menyambungkan...' : 'Sambungkan Akun'}
-                </button>
-                {cloudSession.family.connectedAccounts.length > 1 && (
-                  <button
-                    type="button"
-                    className="btn btn-danger-ghost btn-sm"
-                    style={{ marginLeft: 'auto' }}
-                    disabled={connectBusy}
-                    onClick={() => setConfirmDisconnectOpen(true)}
-                  >
-                    <LinkBreak size={15} weight="bold" aria-hidden="true" />
-                    Pisahkan Buku Saya
-                  </button>
-                )}
-              </div>
-
-              {connectError && (
-                <div
-                  role="alert"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '9px 12px',
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'var(--accent-rose-soft)',
-                    color: 'var(--accent-rose)',
-                    fontSize: '0.8rem',
-                    fontWeight: 500,
-                  }}
-                >
-                  <WarningCircle size={16} weight="fill" style={{ flexShrink: 0 }} aria-hidden="true" />
-                  <span>{connectError}</span>
-                </div>
-              )}
-            </form>
-          </div>
-        </section>
-      )}
-
-      {/* Security: Passkeys (Fingerprint / Face ID) & Family PIN */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', maxWidth: 680 }}>
+      {/* Security: Passkeys (Fingerprint / Face ID) & Personal PIN */}
       <section className="card">
         <div className="card-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -783,22 +366,12 @@ export function SettingsPage() {
               <Fingerprint size={19} weight="duotone" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="card-title">Keamanan Login Pribadi (Biometrik & PIN)</h2>
+              <h2 className="card-title">Keamanan Login Pribadi</h2>
               <p className="card-description">
-                Masuk cepat menggunakan Sidik Jari / Face ID atau PIN 6 digit pribadi untuk akun Anda.
+                Masuk cepat menggunakan Sidik Jari / Face ID atau PIN 6 digit pribadi.
               </p>
             </div>
           </div>
-          {cloudSession.cloudSyncAvailable && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => void logoutCloudSession()}
-            >
-              <SignOut size={15} weight="bold" aria-hidden="true" />
-              Keluar
-            </button>
-          )}
         </div>
 
         {/* Cloud Sync Banner */}
@@ -852,9 +425,7 @@ export function SettingsPage() {
                 onClick={() => void handleRegisterPasskey()}
               >
                 <Fingerprint size={16} weight="duotone" aria-hidden="true" />
-                {passkeyBusy
-                  ? 'Mendaftarkan...'
-                  : 'Aktifkan Sidik Jari / Face ID'}
+                {passkeyBusy ? 'Mendaftarkan...' : 'Aktifkan Sidik Jari / Face ID'}
               </button>
 
               <button
@@ -869,7 +440,7 @@ export function SettingsPage() {
                 }}
               >
                 <Key size={15} weight="duotone" aria-hidden="true" />
-                {hasPersonalPin ? 'Ubah PIN Login 6 Digit' : 'Aktifkan PIN Login 6 Digit'}
+                {hasPersonalPin ? 'Ubah PIN 6 Digit' : 'Aktifkan PIN 6 Digit'}
               </button>
 
               {hasPersonalPin && (
@@ -890,7 +461,6 @@ export function SettingsPage() {
               </p>
             )}
 
-            {/* Registered Passkeys List */}
             {cloudSession.passkeys.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
@@ -934,81 +504,6 @@ export function SettingsPage() {
             )}
           </div>
         )}
-      </section>
-
-      {/* Family Members Section */}
-      <section className="card">
-        <div className="card-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div className="kpi-icon-box" style={{ width: 34, height: 34 }}>
-              <UsersThree size={18} weight="duotone" aria-hidden="true" />
-            </div>
-            <div>
-              <h2 className="card-title">Anggota Keluarga</h2>
-              <p className="card-description">
-                Kelola daftar anggota. Pemilik dapat mengedit atau menghapus anggota kapan saja.
-              </p>
-            </div>
-          </div>
-          <button type="button" className="btn btn-primary btn-sm" onClick={openAddMember}>
-            <Plus size={14} weight="bold" aria-hidden="true" />
-            Tambah Anggota
-          </button>
-        </div>
-
-        <ul style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {state.members.map((m) => {
-            const ownedCount = state.accounts.filter((a) => a.ownerMemberId === m.id).length;
-            return (
-              <li
-                key={m.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  padding: '11px 14px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-subtle)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                  <UserAvatar name={m.name} avatarUrl={m.avatarUrl} color={m.color} size={36} />
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
-                      {m.name}{' '}
-                      <span className="badge badge-neutral" style={{ marginInlineStart: 6 }}>
-                        {m.roleLabel}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                      {m.email ? m.email : m.isSharedPool ? 'Dana bersama seluruh anggota' : `${ownedCount} rekening terhubung`}
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'inline-flex', gap: 4 }}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-icon-sm"
-                    onClick={() => openEditMember(m)}
-                    aria-label={`Edit profil ${m.name}`}
-                  >
-                    <PencilSimple size={15} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger-ghost btn-icon-sm"
-                    onClick={() => setConfirmDeleteMember(m)}
-                    aria-label={`Hapus anggota ${m.name}`}
-                  >
-                    <Trash size={15} aria-hidden="true" />
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
       </section>
 
       {/* Appearance & Preferences */}
@@ -1134,7 +629,7 @@ export function SettingsPage() {
               type="text"
               required
               className="input"
-              placeholder="Nama kategori baru (mis. Sekolah Anak, Orang Tua, Zakat)"
+              placeholder="Nama kategori baru (mis. Sekolah Anak, Zakat)"
               value={catName}
               onChange={(e) => setCatName(e.target.value)}
               aria-invalid={catSubmitted && !catName.trim() ? 'true' : 'false'}
@@ -1188,65 +683,132 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* Data Backup & Reset (Pulihkan Data Demo removed per Item 12) */}
+      {/* Compact Spreadsheet Backup & Sync Section */}
       <section className="card">
         <div className="card-header">
-          <div>
-            <h2 className="card-title">Backup & Portabilitas Data</h2>
-            <p className="card-description">
-              Unduh salinan JSON berkala atau ekspor riwayat transaksi ke CSV untuk pembukuan spreadsheet.
-            </p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              className="kpi-icon-box"
+              style={{ width: 34, height: 34, background: 'var(--accent-emerald-soft)', color: 'var(--accent-emerald)' }}
+            >
+              <Table size={19} weight="duotone" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="card-title">Backup & Spreadsheet</h2>
+              <p className="card-description">
+                Ekspor, impor, atau salin pembukuan langsung ke Google Sheets & Excel.
+              </p>
+            </div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
-          <button type="button" className="btn btn-secondary" onClick={handleExportJSON}>
-            <DownloadSimple size={16} weight="bold" aria-hidden="true" />
-            Ekspor Backup (JSON)
-          </button>
+        <div className="spreadsheet-menu-compact">
+          <div className="spreadsheet-actions-grid">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleExportSpreadsheet}>
+              <DownloadSimple size={15} weight="bold" aria-hidden="true" />
+              Ekspor (.csv)
+            </button>
 
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => fileInputRef.current?.click()}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => spreadsheetInputRef.current?.click()}
+            >
+              <UploadSimple size={15} weight="bold" aria-hidden="true" />
+              Impor (.csv)
+            </button>
+            <input
+              ref={spreadsheetInputRef}
+              type="file"
+              accept=".csv,.tsv,text/csv,text/tab-separated-values"
+              className="visually-hidden"
+              onChange={handleImportSpreadsheet}
+            />
+
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleCopyToGoogleSheets()}>
+              <ArrowSquareOut size={15} weight="bold" aria-hidden="true" />
+              Google Sheets
+            </button>
+
+            <button type="button" className="btn btn-ghost btn-sm" onClick={handleDownloadTemplate}>
+              <FileCsv size={15} weight="duotone" aria-hidden="true" />
+              Template (.csv)
+            </button>
+          </div>
+
+          {/* Optional Linked Google Sheets URL */}
+          <form onSubmit={handleSaveSheetUrl} className="spreadsheet-link-form" noValidate>
+            <label htmlFor="linked-sheet-url" className="field-label" style={{ fontSize: '0.78rem' }}>
+              Tautan Google Sheets <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(opsional)</span>
+            </label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              <input
+                id="linked-sheet-url"
+                type="url"
+                className="input"
+                style={{ flex: '1 1 200px', minHeight: 36, fontSize: '0.8rem' }}
+                placeholder="https://docs.google.com/spreadsheets/d/..."
+                value={currentSheetUrlValue}
+                onChange={(e) => {
+                  setSheetUrlDraft(e.target.value);
+                  if (sheetUrlError) setSheetUrlError(null);
+                }}
+              />
+              <button type="submit" className="btn btn-secondary btn-sm">
+                <LinkSimple size={14} weight="bold" aria-hidden="true" />
+                Simpan
+              </button>
+              {linkedSheetValid && (
+                <a
+                  href={state.settings.spreadsheetUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-ghost btn-sm"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <ArrowSquareOut size={14} weight="bold" aria-hidden="true" />
+                  Buka
+                </a>
+              )}
+            </div>
+            {sheetUrlError && (
+              <div style={{ fontSize: '0.75rem', color: 'var(--accent-rose)', marginTop: 2 }}>
+                {sheetUrlError}
+              </div>
+            )}
+          </form>
+
+          <div
+            style={{
+              marginTop: 'var(--space-2)',
+              paddingTop: 'var(--space-3)',
+              borderTop: '1px solid var(--border-subtle)',
+            }}
           >
-            <UploadSimple size={16} weight="bold" aria-hidden="true" />
-            Impor Backup (JSON)
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json"
-            className="visually-hidden"
-            onChange={handleImportJSON}
-          />
-
-          <button type="button" className="btn btn-secondary" onClick={handleExportCSV}>
-            <DownloadSimple size={16} weight="bold" aria-hidden="true" />
-            Ekspor Transaksi (CSV)
-          </button>
-        </div>
-
-        <div
-          style={{
-            marginTop: 'var(--space-6)',
-            paddingTop: 'var(--space-5)',
-            borderTop: '1px solid var(--border-subtle)',
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: 'var(--space-3)',
-          }}
-        >
-          <button
-            type="button"
-            className="btn btn-danger-ghost"
-            onClick={() => setConfirmClearOpen(true)}
-          >
-            <Trash size={16} weight="bold" aria-hidden="true" />
-            Mulai dari Nol (Kosongkan)
-          </button>
+            <button
+              type="button"
+              className="btn btn-danger-ghost btn-sm"
+              onClick={() => setConfirmClearOpen(true)}
+            >
+              <Trash size={15} weight="bold" aria-hidden="true" />
+              Mulai dari Nol (Kosongkan Data)
+            </button>
+          </div>
         </div>
       </section>
+
+      {/* Red Logout Button at the very bottom of Settings */}
+      <div style={{ paddingTop: 'var(--space-2)' }}>
+        <button
+          type="button"
+          className="btn btn-danger"
+          style={{ width: '100%' }}
+          onClick={() => setConfirmLogoutOpen(true)}
+        >
+          <SignOut size={17} weight="bold" aria-hidden="true" />
+          Keluar dari Akun
+        </button>
+      </div>
 
       {/* Personal Login PIN Modal */}
       <ModalDialog
@@ -1340,222 +902,23 @@ export function SettingsPage() {
         </form>
       </ModalDialog>
 
-      {/* Add / Edit Family Member Modal (with avatar upload) */}
-      <ModalDialog
-        open={memberModalOpen}
-        onClose={() => setMemberModalOpen(false)}
-        title={editingMember ? 'Edit Profil Anggota Keluarga' : 'Tambah Anggota Keluarga'}
-        size="sm"
-      >
-        <form onSubmit={handleSaveMember} noValidate>
-          <div className="dialog-body form-grid">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <UserAvatar name={memName || 'A'} avatarUrl={memAvatar} color={memColor} size={52} />
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  ref={memberAvatarInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="visually-hidden"
-                  onChange={(e) => void handleMemberAvatarUpload(e)}
-                />
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => memberAvatarInputRef.current?.click()}
-                >
-                  <Camera size={14} weight="duotone" aria-hidden="true" />
-                  Pilih Foto
-                </button>
-                {memAvatar && (
-                  <button
-                    type="button"
-                    className="btn btn-danger-ghost btn-sm"
-                    onClick={() => setMemAvatar(undefined)}
-                  >
-                    Hapus
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="field">
-              <label htmlFor="mem-name" className="field-label">
-                Nama Anggota
-              </label>
-              <input
-                id="mem-name"
-                type="text"
-                required
-                className="input"
-                placeholder="Contoh: Ayah, Ibu, Raka, Dina"
-                value={memName}
-                onChange={(e) => setMemName(e.target.value)}
-                aria-invalid={memSubmitted && !memName.trim() ? 'true' : 'false'}
-              />
-              <div className="error-msg">
-                <WarningCircle size={14} weight="fill" aria-hidden="true" />
-                <span>Nama anggota wajib diisi.</span>
-              </div>
-            </div>
-
-            <div className="field">
-              <label htmlFor="mem-role" className="field-label">
-                Peran / Label
-              </label>
-              <input
-                id="mem-role"
-                type="text"
-                className="input"
-                placeholder="Ayah, Ibu, Pasangan, Dana Bersama"
-                value={memRole}
-                onChange={(e) => setMemRole(e.target.value)}
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="mem-email" className="field-label">
-                Email <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(opsional)</span>
-              </label>
-              <input
-                id="mem-email"
-                type="email"
-                className="input"
-                placeholder="nama@gmail.com"
-                value={memEmail}
-                onChange={(e) => setMemEmail(e.target.value)}
-              />
-            </div>
-
-            <div className="field">
-              <span className="field-label">Warna Profil</span>
-              <div style={{ display: 'flex', gap: 10 }}>
-                {MEMBER_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={`Pilih warna ${c}`}
-                    aria-pressed={memColor === c}
-                    onClick={() => setMemColor(c)}
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 'var(--radius-full)',
-                      background: c,
-                      border: memColor === c ? '3px solid var(--accent-emerald)' : '2px solid transparent',
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="dialog-footer">
-            <button type="button" className="btn btn-secondary" onClick={() => setMemberModalOpen(false)}>
-              Batal
-            </button>
-            <button type="submit" className="btn btn-primary">
-              {editingMember ? 'Simpan Perubahan' : 'Tambah Anggota'}
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
-
-      {/* Flexible Delete Member Modal (Items 1 & 11 — owner can always delete Anggota A / B) */}
-      <ModalDialog
-        open={Boolean(confirmDeleteMember)}
-        onClose={() => setConfirmDeleteMember(null)}
-        title="Hapus Anggota Keluarga?"
-        size="sm"
-      >
-        {confirmDeleteMember && (() => {
-          const ownedCount = state.accounts.filter((a) => a.ownerMemberId === confirmDeleteMember.id).length;
-          return (
-            <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                {ownedCount > 0 ? (
-                  <>
-                    <strong>{confirmDeleteMember.name}</strong> saat ini masih memiliki{' '}
-                    <strong>{ownedCount} rekening</strong>. Pilih cara menghapusnya:
-                  </>
-                ) : (
-                  <>
-                    Profil <strong>{confirmDeleteMember.name}</strong> akan dihapus dari daftar anggota keluarga.
-                  </>
-                )}
-              </p>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {ownedCount > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ width: '100%' }}
-                    onClick={() => {
-                      deleteMember(confirmDeleteMember.id, {
-                        deleteOwnedAccounts: false,
-                        reassignToMemberId: cloudSession.user?.memberId ?? state.settings.activeMemberId,
-                      });
-                      setConfirmDeleteMember(null);
-                    }}
-                  >
-                    Hapus Anggota & Pindahkan Rekening ke Saya
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  style={{ width: '100%' }}
-                  onClick={() => {
-                    deleteMember(confirmDeleteMember.id, {
-                      deleteOwnedAccounts: ownedCount > 0,
-                    });
-                    setConfirmDeleteMember(null);
-                  }}
-                >
-                  {ownedCount > 0 ? 'Hapus Anggota & Rekeningnya' : 'Ya, Hapus Anggota'}
-                </button>
-
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setConfirmDeleteMember(null)}
-                >
-                  Batal
-                </button>
-              </div>
-            </div>
-          );
-        })()}
-      </ModalDialog>
-
       <ConfirmDialog
         open={confirmClearOpen}
         onClose={() => setConfirmClearOpen(false)}
         onConfirm={clearAllData}
         title="Kosongkan Semua Data?"
-        message="Semua transaksi, anggaran, target, dan jadwal rutin keluarga akan dihapus permanen. Pastikan Anda sudah mengunduh backup JSON terlebih dahulu."
+        message="Semua transaksi, anggaran, target, dan jadwal rutin keluarga akan dihapus permanen. Pastikan Anda sudah mengekspor spreadsheet terlebih dahulu."
         confirmLabel="Kosongkan Data"
         danger
       />
 
       <ConfirmDialog
-        open={confirmConnectOpen}
-        onClose={() => setConfirmConnectOpen(false)}
-        onConfirm={() => void executeConnectFamily()}
-        title="Sambungkan ke Pembukuan Pasangan?"
-        message={`Akun Anda akan beralih ke pembukuan bersama dengan kode ${connectCode.trim().toUpperCase()}. Setelah tersambung, Anda dan pasangan akan melihat & mencatat pada satu buku yang sama.`}
-        confirmLabel="Ya, Sambungkan"
-      />
-
-      <ConfirmDialog
-        open={confirmDisconnectOpen}
-        onClose={() => setConfirmDisconnectOpen(false)}
-        onConfirm={() => void executeDisconnectFamily()}
-        title="Pisahkan dari Pembukuan Bersama?"
-        message="Akun Anda akan keluar dari pembukuan bersama ini dan memulai buku keuangan terpisah. Data pembukuan bersama pasangan Anda tetap aman."
-        confirmLabel="Pisahkan Buku"
+        open={confirmLogoutOpen}
+        onClose={() => setConfirmLogoutOpen(false)}
+        onConfirm={() => void handleLogout()}
+        title="Keluar dari Akun?"
+        message="Sesi login Anda di perangkat ini akan diakhiri dan aplikasi akan dikunci kembali."
+        confirmLabel="Ya, Keluar"
         danger
       />
     </div>
