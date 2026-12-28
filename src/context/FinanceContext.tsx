@@ -16,6 +16,7 @@ import type {
 import { createEmptyState, createSeedState, DEFAULT_MEMBERS } from '../data/seedData';
 import { advanceDueDate, getTodayYMD } from '../utils/format';
 import { signOutFirebaseAuth } from '../utils/firebaseAuth';
+import { clearPersistedLockState, clearUserLockRecord } from '../utils/appLock';
 
 const STORAGE_KEY = 'artha-finance-family-v3';
 const THEME_KEY = 'artha-color-scheme';
@@ -285,6 +286,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const cloudVersionRef = useRef(0);
   const skipNextUploadRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
+  const activeUserIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    activeUserIdRef.current = cloudSession.user?.id ?? cloudSession.memberId ?? null;
+  }, [cloudSession.user?.id, cloudSession.memberId]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -659,6 +665,10 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setCloudModeFlag('locked');
 
     try {
+      clearPersistedLockState();
+      if (activeUserIdRef.current) {
+        clearUserLockRecord(activeUserIdRef.current);
+      }
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(LAST_USER_KEY);
       sessionStorage.clear();

@@ -476,7 +476,7 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
               Pengaturan Aplikasi
             </div>
             <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              Tema, mata uang, PIN & biometrik, backup spreadsheet, dan keluar akun.
+              Auto-Lock wajib, Ubah PIN, Daftar/Kelola Biometrik, tema, backup spreadsheet, dan keluar akun.
             </div>
           </div>
         </div>

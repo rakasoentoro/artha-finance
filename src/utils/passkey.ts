@@ -188,3 +188,106 @@ export async function loginWithPasskey(): Promise<
     return { ok: false, error: 'Gagal menghubungi server verifikasi.' };
   }
 }
+
+let reauthAbortController: AbortController | null = null;
+
+/**
+ * Step-up WebAuthn verification strictly constrained to the signed-in user's credentials
+ * for unlocking the mandatory Auto-Lock screen (per Modern Web Guidance passkey-reauthentication).
+ */
+export async function reauthWithPasskey(): Promise<
+  { ok: true } | { ok: false; cancelled?: boolean; error: string }
+> {
+  if (typeof window === 'undefined' || typeof window.PublicKeyCredential === 'undefined') {
+    return { ok: false, error: 'Browser belum mendukung verifikasi biometrik / WebAuthn.' };
+  }
+
+  const pkc = window.PublicKeyCredential as PublicKeyCredentialWithModern;
+  if (!pkc || typeof pkc.parseRequestOptionsFromJSON !== 'function') {
+    return { ok: false, error: 'Browser belum mendukung verifikasi Sidik Jari / Passkey.' };
+  }
+
+  if (reauthAbortController) {
+    reauthAbortController.abort();
+  }
+  const controller = new AbortController();
+  reauthAbortController = controller;
+
+  let optRes: Response;
+  try {
+    optRes = await fetch('/api/auth/passkey/reauth-options', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      return { ok: false, cancelled: true, error: 'Verifikasi biometrik dibatalkan.' };
+    }
+    return { ok: false, error: 'Gagal menghubungi server verifikasi. Gunakan PIN 6 digit.' };
+  }
+
+  if (!optRes.ok) {
+    const errBody = (await optRes.json().catch(() => ({}))) as { error?: string };
+    return { ok: false, error: errBody.error ?? 'Gagal memulai verifikasi biometrik.' };
+  }
+
+  const requestOptionsJSON = (await optRes.json()) as { challenge: string; rpId?: string };
+  const publicKey = pkc.parseRequestOptionsFromJSON(requestOptionsJSON);
+
+  let credential: PublicKeyCredential | null = null;
+  try {
+    credential = (await navigator.credentials.get({
+      publicKey,
+      signal: controller.signal,
+    })) as PublicKeyCredential | null;
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'NotAllowedError' || name === 'AbortError') {
+      return { ok: false, cancelled: true, error: 'Verifikasi biometrik dibatalkan.' };
+    }
+    if (name === 'SecurityError') {
+      return { ok: false, error: 'Biometrik membutuhkan konteks HTTPS atau localhost.' };
+    }
+    return { ok: false, error: err instanceof Error ? err.message : 'Gagal membaca biometrik.' };
+  }
+
+  if (!credential || typeof credential.toJSON !== 'function') {
+    return { ok: false, error: 'Tidak ada kredensial biometrik yang dipilih.' };
+  }
+
+  const encoded = credential.toJSON();
+  const rpIdFromOptions = publicKey.rpId ?? requestOptionsJSON.rpId;
+
+  try {
+    const verifyRes = await fetch('/api/auth/passkey/reauth-verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        credential: encoded,
+        challenge: requestOptionsJSON.challenge,
+      }),
+    });
+
+    if (!verifyRes.ok) {
+      // Trigger Signal API ONLY on explicit HTTP 404 using server-provided rpId
+      if (verifyRes.status === 404 && typeof pkc.signalUnknownCredential === 'function' && rpIdFromOptions) {
+        await pkc
+          .signalUnknownCredential({ rpId: rpIdFromOptions, credentialId: encoded.id })
+          .catch(() => {});
+      }
+      const errBody = (await verifyRes.json().catch(() => ({}))) as { error?: string };
+      return { ok: false, error: errBody.error ?? 'Verifikasi biometrik ditolak.' };
+    }
+
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Koneksi terputus saat memverifikasi biometrik. Gunakan PIN 6 digit.' };
+  } finally {
+    if (reauthAbortController === controller) {
+      reauthAbortController = null;
+    }
+  }
+}
+

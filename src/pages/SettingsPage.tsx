@@ -20,9 +20,9 @@ import {
   WarningCircle,
 } from '@phosphor-icons/react';
 import { useFinance } from '../context/FinanceContext';
+import { useAppLock } from '../context/AppLockContext';
 import type { ColorSchemePreference, CurrencyCode } from '../types/finance';
 import { downloadFile, getTodayYMD } from '../utils/format';
-import { detectPasskeySupport, registerDevicePasskey } from '../utils/passkey';
 import {
   exportSpreadsheetTemplateCSV,
   exportTransactionsToSpreadsheetCSV,
@@ -46,19 +46,26 @@ export function SettingsPage() {
     pushToast,
   } = useFinance();
 
+  const {
+    hasPin,
+    hasBiometric,
+    biometricSupported,
+    biometrics,
+    changeUserPin,
+    registerBiometric,
+    removeBiometric,
+    openPinSetup,
+  } = useAppLock();
+
   const spreadsheetInputRef = useRef<HTMLInputElement>(null);
 
   const [systemPrefersDark, setSystemPrefersDark] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)').matches : false
   );
 
-  // Personal Biometric & 6-digit Login PIN state
-  const [passkeySupported, setPasskeySupported] = useState(false);
+  // Personal Biometric & Mandatory 6-digit Auto-Lock PIN state
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [pinModalOpen, setPinModalOpen] = useState(false);
-  const [disablePinModalOpen, setDisablePinModalOpen] = useState(false);
-  const [disablePinInput, setDisablePinInput] = useState('');
-  const [disablePinError, setDisablePinError] = useState<string | null>(null);
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [confirmNewPin, setConfirmNewPin] = useState('');
@@ -87,38 +94,30 @@ export function SettingsPage() {
     return () => mq.removeEventListener('change', handler);
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    void detectPasskeySupport().then((res) => {
-      if (active) setPasskeySupported(res.supported);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const activeMember =
     state.members.find((m) => m.id === state.settings.activeMemberId) ?? state.members[0];
 
   const handleRegisterPasskey = async () => {
-    if (!activeMember) return;
+    if (!hasPin) {
+      pushToast({
+        title: 'PIN 6 digit wajib dibuat dulu',
+        description: 'Buat PIN keamanan sebelum mendaftarkan biometrik.',
+        variant: 'error',
+      });
+      return;
+    }
     setPasskeyBusy(true);
     try {
-      const res = await registerDevicePasskey({
-        memberId: activeMember.id,
-        memberName: activeMember.name,
-        promotion: false,
-      });
+      const res = await registerBiometric();
       if (!res.ok) {
         if (!res.cancelled) {
-          pushToast({ title: 'Pendaftaran Passkey gagal', description: res.error, variant: 'error' });
+          pushToast({ title: 'Pendaftaran Biometrik gagal', description: res.error, variant: 'error' });
         }
         return;
       }
-      await syncFromCloud();
       pushToast({
-        title: 'Sidik Jari / Face ID aktif',
-        description: `Terhubung ke profil ${activeMember.name}.`,
+        title: 'Biometrik aktif',
+        description: `Terhubung ke profil ${activeMember?.name ?? 'Anda'}.`,
         variant: 'success',
       });
     } finally {
@@ -127,32 +126,24 @@ export function SettingsPage() {
   };
 
   const handleDeletePasskey = async (id: string) => {
-    try {
-      const res = await fetch('/api/auth/passkey/delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id }),
-      });
-      if (!res.ok) throw new Error('Gagal menghapus passkey');
-      await syncFromCloud();
-      pushToast({ title: 'Passkey perangkat dihapus', variant: 'warning' });
-    } catch {
-      pushToast({ title: 'Gagal menghapus passkey', variant: 'error' });
+    const res = await removeBiometric(id);
+    if (!res.ok) {
+      pushToast({ title: 'Gagal menghapus biometrik', description: res.error, variant: 'error' });
+      return;
     }
+    pushToast({ title: 'Biometrik perangkat dihapus', variant: 'warning' });
   };
 
-  const hasPersonalPin = Boolean(cloudSession.user?.hasPin);
-
-  const handleSavePersonalPin = async (e: React.FormEvent) => {
+  const handleChangePersonalPin = async (e: React.FormEvent) => {
     e.preventDefault();
     setPinError(null);
 
-    if (hasPersonalPin && currentPin.length !== 6) {
-      setPinError('Masukkan PIN pribadi saat ini (6 digit).');
+    if (currentPin.length !== 6) {
+      setPinError('Masukkan PIN saat ini (6 digit).');
       return;
     }
     if (newPin.length !== 6) {
-      setPinError('PIN login baru wajib berupa 6 digit angka.');
+      setPinError('PIN baru wajib berupa 6 digit angka.');
       return;
     }
     if (newPin !== confirmNewPin) {
@@ -161,60 +152,20 @@ export function SettingsPage() {
     }
     setPinBusy(true);
     try {
-      const endpoint = hasPersonalPin ? '/api/auth/change-pin' : '/api/auth/setup-pin';
-      const body = hasPersonalPin ? { currentPin, newPin } : { pin: newPin };
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      const res = await changeUserPin(currentPin, newPin);
       if (!res.ok) {
-        setPinError(data.error ?? 'Gagal menyimpan PIN login pribadi.');
+        setPinError(res.error);
         return;
       }
       setPinModalOpen(false);
       setCurrentPin('');
       setNewPin('');
       setConfirmNewPin('');
-      await syncFromCloud();
       pushToast({
-        title: hasPersonalPin ? 'PIN login berhasil diubah' : 'PIN login pribadi aktif',
-        description: 'Anda kini dapat masuk memakai Biometrik atau PIN 6 digit ini.',
+        title: 'PIN keamanan berhasil diubah',
+        description: 'PIN baru langsung berlaku untuk Auto-Lock.',
         variant: 'success',
       });
-    } catch {
-      setPinError('Gagal menghubungi server.');
-    } finally {
-      setPinBusy(false);
-    }
-  };
-
-  const handleDisablePersonalPin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setDisablePinError(null);
-    if (disablePinInput.length !== 6) {
-      setDisablePinError('Masukkan PIN pribadi 6 digit saat ini untuk konfirmasi.');
-      return;
-    }
-    setPinBusy(true);
-    try {
-      const res = await fetch('/api/auth/setup-pin', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currentPin: disablePinInput }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        setDisablePinError(data.error ?? 'Gagal menonaktifkan PIN.');
-        return;
-      }
-      setDisablePinModalOpen(false);
-      setDisablePinInput('');
-      await syncFromCloud();
-      pushToast({ title: 'PIN login pribadi dinonaktifkan', variant: 'info' });
-    } catch {
-      setDisablePinError('Gagal menghubungi server.');
     } finally {
       setPinBusy(false);
     }
@@ -375,23 +326,24 @@ export function SettingsPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', maxWidth: 680 }}>
-      {/* Security: Passkeys (Fingerprint / Face ID) & Personal PIN */}
+      {/* Security: Mandatory Auto-Lock, 6-Digit PIN & WebAuthn Biometrics */}
       <section className="card">
         <div className="card-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div className="kpi-icon-box" style={{ width: 34, height: 34 }}>
-              <Fingerprint size={19} weight="duotone" aria-hidden="true" />
+              <ShieldCheck size={19} weight="duotone" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="card-title">Keamanan Login Pribadi</h2>
+              <h2 className="card-title">Keamanan & Auto-Lock</h2>
               <p className="card-description">
-                Masuk cepat menggunakan Sidik Jari / Face ID atau PIN 6 digit pribadi.
+                Auto-Lock aktif otomatis setelah 5 menit meninggalkan aplikasi. PIN 6 digit bersifat wajib.
               </p>
             </div>
           </div>
+          <span className="badge badge-emerald">Wajib Aktif · 5 Menit</span>
         </div>
 
-        {/* Cloud Sync Banner */}
+        {/* Cloud / Local Sync Status Banner */}
         <div
           style={{
             display: 'flex',
@@ -415,13 +367,13 @@ export function SettingsPage() {
             <div>
               <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                 {cloudSession.cloudSyncAvailable
-                  ? 'Sinkronisasi Cloud Aktif (Sesi 90 Hari)'
+                  ? 'Sinkronisasi Cloud Aktif'
                   : 'Mode Penyimpanan Lokal Perangkat'}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                 {cloudSession.cloudSyncAvailable
-                  ? `Terhubung sebagai ${cloudSession.user?.name ?? activeMember?.name ?? 'Pengguna'} · Data otomatis sinkron.`
-                  : 'Fitur Biometrik & PIN Login pribadi aktif otomatis pada URL live.'}
+                  ? `Terhubung sebagai ${cloudSession.user?.name ?? activeMember?.name ?? 'Pengguna'} · PIN & biometrik tersinkronisasi.`
+                  : 'PIN 6 digit di-hash menggunakan Web Crypto API dan biometrik memakai WebAuthn.'}
               </div>
             </div>
           </div>
@@ -432,99 +384,134 @@ export function SettingsPage() {
           )}
         </div>
 
-        {cloudSession.cloudSyncAvailable && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={!passkeySupported || passkeyBusy}
-                onClick={() => void handleRegisterPasskey()}
-              >
-                <Fingerprint size={16} weight="duotone" aria-hidden="true" />
-                {passkeyBusy ? 'Mendaftarkan...' : 'Aktifkan Sidik Jari / Face ID'}
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  setPinError(null);
-                  setCurrentPin('');
-                  setNewPin('');
-                  setConfirmNewPin('');
-                  setPinModalOpen(true);
-                }}
-              >
-                <Key size={15} weight="duotone" aria-hidden="true" />
-                {hasPersonalPin ? 'Ubah PIN 6 Digit' : 'Aktifkan PIN 6 Digit'}
-              </button>
-
-              {hasPersonalPin && (
-                <button
-                  type="button"
-                  className="btn btn-danger-ghost btn-sm"
-                  disabled={pinBusy}
-                  onClick={() => {
-                    setDisablePinError(null);
-                    setDisablePinInput('');
-                    setDisablePinModalOpen(true);
-                  }}
-                >
-                  Nonaktifkan PIN
-                </button>
-              )}
-            </div>
-
-            {!passkeySupported && (
-              <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Perangkat atau browser saat ini belum mendukung biometrik; login tetap bisa memakai email, Google, atau PIN pribadi.
-              </p>
-            )}
-
-            {cloudSession.passkeys.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-                  Perangkat Sidik Jari / Face ID Terdaftar ({cloudSession.passkeys.length})
-                </div>
-                <ul style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {cloudSession.passkeys.map((pk) => (
-                    <li
-                      key={pk.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                        padding: '10px 12px',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--bg-subtle)',
-                      }}
-                    >
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>{pk.deviceName}</div>
-                        <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-                          Profil: {pk.memberName}
-                          {pk.lastUsedAt
-                            ? ` · Terakhir dipakai ${new Date(pk.lastUsedAt).toLocaleDateString('id-ID')}`
-                            : ' · Baru didaftarkan'}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-danger-ghost btn-icon-sm"
-                        onClick={() => void handleDeletePasskey(pk.id)}
-                        aria-label={`Hapus passkey ${pk.deviceName}`}
-                      >
-                        <Trash size={15} aria-hidden="true" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              padding: '12px 14px',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-subtle)',
+              fontSize: '0.82rem',
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                Status Proteksi Akun
               </div>
-            )}
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                {hasPin
+                  ? hasBiometric
+                    ? 'PIN 6 digit aktif · Biometrik terdaftar (fallback PIN tersedia)'
+                    : 'PIN 6 digit aktif · Biometrik belum didaftarkan'
+                  : 'PIN 6 digit belum dibuat — biometrik dikunci sampai PIN diatur.'}
+              </div>
+            </div>
           </div>
-        )}
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                if (!hasPin) {
+                  openPinSetup();
+                  return;
+                }
+                setPinError(null);
+                setCurrentPin('');
+                setNewPin('');
+                setConfirmNewPin('');
+                setPinModalOpen(true);
+              }}
+            >
+              <Key size={15} weight="duotone" aria-hidden="true" />
+              {hasPin ? 'Ubah PIN' : 'Buat PIN 6 Digit'}
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={!hasPin || !biometricSupported || passkeyBusy}
+              title={!hasPin ? 'Buat PIN 6 digit terlebih dahulu sebelum mendaftarkan biometrik.' : undefined}
+              onClick={() => void handleRegisterPasskey()}
+            >
+              <Fingerprint size={16} weight="duotone" aria-hidden="true" />
+              {passkeyBusy
+                ? 'Mendaftarkan...'
+                : biometrics.length > 0
+                  ? 'Kelola / Tambah Biometrik'
+                  : 'Daftar Biometrik'}
+            </button>
+          </div>
+
+          {!hasPin && (
+            <p
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: '0.78rem',
+                color: 'var(--accent-amber)',
+                fontWeight: 500,
+              }}
+            >
+              <WarningCircle size={15} weight="fill" aria-hidden="true" />
+              Buat PIN 6 digit terlebih dahulu sebelum mendaftarkan biometrik.
+            </p>
+          )}
+
+          {hasPin && !biometricSupported && (
+            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              Perangkat atau browser saat ini belum mendukung biometrik WebAuthn (pastikan menggunakan
+              HTTPS atau localhost). Lock Screen akan menggunakan keypad PIN 6 digit.
+            </p>
+          )}
+
+          {biometrics.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                Perangkat Biometrik Terdaftar ({biometrics.length})
+              </div>
+              <ul style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {biometrics.map((pk) => (
+                  <li
+                    key={pk.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-subtle)',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>{pk.deviceName}</div>
+                      <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                        Profil: {pk.memberName}
+                        {pk.lastUsedAt
+                          ? ` · Terakhir dipakai ${new Date(pk.lastUsedAt).toLocaleDateString('id-ID')}`
+                          : ' · Baru didaftarkan'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-danger-ghost btn-icon-sm"
+                      onClick={() => void handleDeletePasskey(pk.id)}
+                      aria-label={`Hapus biometrik ${pk.deviceName}`}
+                    >
+                      <Trash size={15} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Appearance & Preferences */}
@@ -832,37 +819,35 @@ export function SettingsPage() {
         </button>
       </div>
 
-      {/* Personal Login PIN Modal */}
+      {/* Change Personal Auto-Lock PIN Modal (no delete/disable PIN) */}
       <ModalDialog
         open={pinModalOpen}
         onClose={() => setPinModalOpen(false)}
-        title={hasPersonalPin ? 'Ubah PIN Login Pribadi' : 'Aktifkan PIN Login 6 Digit'}
+        title="Ubah PIN Keamanan 6 Digit"
         size="sm"
       >
-        <form onSubmit={(e) => void handleSavePersonalPin(e)} noValidate>
+        <form onSubmit={(e) => void handleChangePersonalPin(e)} noValidate>
           <div className="dialog-body form-grid">
-            {hasPersonalPin && (
-              <div className="field">
-                <label htmlFor="pin-curr" className="field-label">
-                  PIN Saat Ini
-                </label>
-                <input
-                  id="pin-curr"
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={6}
-                  required
-                  className="input mono-num"
-                  style={{ letterSpacing: '0.35em', textAlign: 'center', fontWeight: 700 }}
-                  placeholder="••••••"
-                  value={currentPin}
-                  onChange={(e) => setCurrentPin(digitsOnly(e.target.value))}
-                />
-              </div>
-            )}
+            <div className="field">
+              <label htmlFor="pin-curr" className="field-label">
+                PIN Saat Ini
+              </label>
+              <input
+                id="pin-curr"
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                className="input mono-num"
+                style={{ letterSpacing: '0.35em', textAlign: 'center', fontWeight: 700 }}
+                placeholder="••••••"
+                value={currentPin}
+                onChange={(e) => setCurrentPin(digitsOnly(e.target.value))}
+              />
+            </div>
             <div className="field">
               <label htmlFor="pin-new" className="field-label">
-                {hasPersonalPin ? 'PIN Baru (6 Digit)' : 'Buat PIN Login (6 Digit)'}
+                PIN Baru (6 Digit)
               </label>
               <input
                 id="pin-new"
@@ -879,7 +864,7 @@ export function SettingsPage() {
             </div>
             <div className="field">
               <label htmlFor="pin-new-confirm" className="field-label">
-                Ulangi PIN
+                Ulangi PIN Baru
               </label>
               <input
                 id="pin-new-confirm"
@@ -918,66 +903,7 @@ export function SettingsPage() {
               Batal
             </button>
             <button type="submit" className="btn btn-primary" disabled={pinBusy}>
-              {pinBusy ? 'Menyimpan...' : 'Simpan PIN'}
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
-
-      {/* Disable Personal PIN Confirmation Modal (AF-04) */}
-      <ModalDialog
-        open={disablePinModalOpen}
-        onClose={() => setDisablePinModalOpen(false)}
-        title="Nonaktifkan PIN Login?"
-        size="sm"
-      >
-        <form onSubmit={(e) => void handleDisablePersonalPin(e)} noValidate>
-          <div className="dialog-body form-grid">
-            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              Masukkan PIN pribadi 6 digit Anda saat ini untuk mengonfirmasi penonaktifan PIN.
-            </p>
-            <div className="field">
-              <label htmlFor="pin-disable-curr" className="field-label">
-                PIN Saat Ini
-              </label>
-              <input
-                id="pin-disable-curr"
-                type="password"
-                inputMode="numeric"
-                maxLength={6}
-                required
-                className="input mono-num"
-                style={{ letterSpacing: '0.35em', textAlign: 'center', fontWeight: 700 }}
-                placeholder="••••••"
-                value={disablePinInput}
-                onChange={(e) => setDisablePinInput(digitsOnly(e.target.value))}
-              />
-            </div>
-            {disablePinError && (
-              <div
-                role="alert"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 7,
-                  padding: '9px 12px',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--accent-rose-soft)',
-                  color: 'var(--accent-rose)',
-                  fontSize: '0.8rem',
-                }}
-              >
-                <WarningCircle size={15} weight="fill" aria-hidden="true" />
-                <span>{disablePinError}</span>
-              </div>
-            )}
-          </div>
-          <div className="dialog-footer">
-            <button type="button" className="btn btn-secondary" onClick={() => setDisablePinModalOpen(false)}>
-              Batal
-            </button>
-            <button type="submit" className="btn btn-danger" disabled={pinBusy || disablePinInput.length !== 6}>
-              {pinBusy ? 'Menonaktifkan...' : 'Nonaktifkan PIN'}
+              {pinBusy ? 'Menyimpan...' : 'Simpan PIN Baru'}
             </button>
           </div>
         </form>

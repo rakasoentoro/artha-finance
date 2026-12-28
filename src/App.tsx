@@ -19,9 +19,9 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
+import { AppLockProvider, useAppLock } from './context/AppLockContext';
 import type { NavSection, Transaction, TransactionType } from './types/finance';
 import { daysUntil, formatCurrency, getAccountBalance, getShortFirstName } from './utils/format';
-import { detectPasskeySupport, registerDevicePasskey } from './utils/passkey';
 import { OverviewPage } from './pages/OverviewPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { AccountsPage } from './pages/AccountsPage';
@@ -36,6 +36,8 @@ import { ReceiptScannerModal, type ReceiptPrefill } from './components/ReceiptSc
 import { TransactionReceiptModal } from './components/TransactionReceiptModal';
 import { ToastContainer } from './components/ToastContainer';
 import { FamilyAuthGate } from './components/FamilyAuthGate';
+import { MandatoryPinSetupModal } from './components/MandatoryPinSetupModal';
+import { AppLockScreen } from './components/AppLockScreen';
 import { UserAvatar } from './components/UserAvatar';
 
 interface NavMeta {
@@ -129,6 +131,16 @@ function ArthaWorkspace() {
     updateSettings,
     pushToast,
   } = useFinance();
+  const {
+    lockHydrated,
+    isUserLoggedIn,
+    isLocked,
+    setupStep,
+    hasPin,
+    hasBiometric,
+    biometricSupported,
+    registerBiometric,
+  } = useAppLock();
   const [activeNav, setActiveNav] = useState<NavSection>('overview');
   const [txCategoryPreset, setTxCategoryPreset] = useState<string>('all');
   const [txModalOpen, setTxModalOpen] = useState(false);
@@ -145,21 +157,17 @@ function ArthaWorkspace() {
   const drawerRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    let active = true;
-    void detectPasskeySupport().then((res) => {
-      if (active && res.platformAvailable) {
-        try {
-          const dismissed = sessionStorage.getItem('artha-passkey-promo-dismissed') === '1';
-          if (!dismissed) setPasskeyPromoVisible(true);
-        } catch {
-          setPasskeyPromoVisible(true);
-        }
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (!biometricSupported) {
+      setPasskeyPromoVisible(false);
+      return;
+    }
+    try {
+      const dismissed = sessionStorage.getItem('artha-passkey-promo-dismissed') === '1';
+      if (!dismissed) setPasskeyPromoVisible(true);
+    } catch {
+      setPasskeyPromoVisible(true);
+    }
+  }, [biometricSupported]);
 
   const activeMember = useMemo(
     () => state.members.find((m) => m.id === state.settings.activeMemberId) ?? state.members[0],
@@ -216,7 +224,7 @@ function ArthaWorkspace() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (txModalOpen || drawerOpen) return;
+      if (txModalOpen || drawerOpen || isLocked || setupStep !== 'idle') return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key.toLowerCase() === 'n') {
@@ -229,7 +237,7 @@ function ArthaWorkspace() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [txModalOpen, drawerOpen]);
+  }, [txModalOpen, drawerOpen, isLocked, setupStep]);
 
   const handleNavigate = (section: NavSection, filterCategoryId?: string) => {
     setTxCategoryPreset(filterCategoryId ?? 'all');
@@ -262,11 +270,22 @@ function ArthaWorkspace() {
       document.title = 'Artha — Keuangan Pribadi & Keluarga';
       return;
     }
+    if (isLocked) {
+      document.title = 'Terkunci — Artha';
+      return;
+    }
     document.title =
       activeNav === 'overview'
         ? 'Artha — Keuangan Pribadi & Keluarga'
         : `${currentMeta.label} — Artha`;
-  }, [activeNav, currentMeta.label, cloudSession.checking, cloudSession.cloudSyncAvailable, cloudSession.authorized]);
+  }, [
+    activeNav,
+    currentMeta.label,
+    cloudSession.checking,
+    cloudSession.cloudSyncAvailable,
+    cloudSession.authorized,
+    isLocked,
+  ]);
 
   const renderSidebarNav = () => (
     <>
@@ -381,7 +400,7 @@ function ArthaWorkspace() {
 
   const drawerDialogProps = { closedby: 'any' } as Record<string, string>;
 
-  if (cloudSession.checking) {
+  if (cloudSession.checking || (isUserLoggedIn && !lockHydrated)) {
     return (
       <div
         style={{
@@ -413,18 +432,17 @@ function ArthaWorkspace() {
   const showPasskeyBanner =
     cloudSession.cloudSyncAvailable &&
     cloudSession.authorized &&
-    !cloudSession.hasPasskeys &&
+    hasPin &&
+    !hasBiometric &&
+    !isLocked &&
+    setupStep === 'idle' &&
     passkeyPromoVisible;
 
   const handleQuickEnablePasskey = async () => {
-    if (!activeMember) return;
+    if (!hasPin) return;
     setPasskeyPromoBusy(true);
     try {
-      const res = await registerDevicePasskey({
-        memberId: activeMember.id,
-        memberName: activeMember.name,
-        promotion: true,
-      });
+      const res = await registerBiometric();
       if (!res.ok) {
         if (!res.cancelled) {
           pushToast({ title: 'Belum berhasil mengaktifkan Sidik Jari', description: res.error, variant: 'error' });
@@ -432,10 +450,9 @@ function ArthaWorkspace() {
         return;
       }
       setPasskeyPromoVisible(false);
-      await syncFromCloud();
       pushToast({
         title: 'Sidik Jari / Face ID aktif!',
-        description: 'Lain kali Anda cukup 1 sentuhan jari untuk masuk.',
+        description: 'Lain kali Anda cukup 1 sentuhan jari untuk membuka kunci.',
         variant: 'success',
       });
     } finally {
@@ -730,6 +747,12 @@ function ArthaWorkspace() {
         onEdit={openEditTx}
       />
 
+      {/* Mandatory 6-digit PIN setup & optional biometric enrollment */}
+      <MandatoryPinSetupModal />
+
+      {/* Full-screen persistent Auto-Lock overlay */}
+      <AppLockScreen />
+
       {/* Accessible Toasts */}
       <ToastContainer />
     </div>
@@ -739,7 +762,9 @@ function ArthaWorkspace() {
 export default function App() {
   return (
     <FinanceProvider>
-      <ArthaWorkspace />
+      <AppLockProvider>
+        <ArthaWorkspace />
+      </AppLockProvider>
     </FinanceProvider>
   );
 }

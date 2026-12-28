@@ -1970,4 +1970,484 @@ dialog.mobile-drawer::backdrop {
   }
 }
 
+/* ==========================================================================
+   Mandatory Auto-Lock Screen, Setup Modal & PIN Keypad
+   Follows modern-web-guidance: display scoped strictly to dialog[open],
+   overscroll-behavior: contain on dialog:modal and ::backdrop.
+   ========================================================================== */
+
+dialog.lock-setup-dialog {
+  width: min(420px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+}
+
+dialog.lock-setup-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.lock-setup-dialog::backdrop {
+  background: rgba(8, 17, 20, 0.88);
+  backdrop-filter: blur(10px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.lock-setup-inner {
+  padding: 26px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.lock-setup-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.lock-setup-badge-success {
+  background: var(--accent-emerald-soft);
+  color: var(--accent-emerald);
+}
+
+.lock-setup-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.lock-icon-circle {
+  width: 56px;
+  height: 56px;
+  border-radius: 9999px;
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  display: grid;
+  place-items: center;
+  margin-bottom: 2px;
+}
+
+.lock-icon-circle-emerald {
+  background: var(--accent-emerald-soft);
+  color: var(--accent-emerald);
+}
+
+.lock-setup-title {
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+}
+
+.lock-setup-desc {
+  font-size: 0.83rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  max-width: 340px;
+}
+
+.lock-setup-footer {
+  width: 100%;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  justify-content: center;
+}
+
+.lock-info-notice {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+/* Full-viewport persistent Lock Screen overlay */
+dialog.lock-screen-dialog {
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: calc(20px + env(safe-area-inset-top, 0px)) 16px calc(20px + env(safe-area-inset-bottom, 0px));
+  border: none;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(63, 111, 125, 0.42) 0%, transparent 48%),
+    radial-gradient(circle at 82% 88%, rgba(41, 78, 89, 0.36) 0%, transparent 46%),
+    #0C181C;
+  color: #F2F5F6;
+  overflow: auto;
+}
+
+dialog.lock-screen-dialog[open] {
+  display: grid;
+  place-items: center;
+}
+
+dialog.lock-screen-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.lock-screen-dialog::backdrop {
+  background: #0C181C;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.lock-screen-card {
+  width: 100%;
+  max-width: 396px;
+  background: #132329;
+  color: #F2F5F6;
+  border: 1px solid #233C45;
+  border-radius: 28px;
+  padding: 22px 22px 20px;
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.58), 0 4px 18px rgba(0, 0, 0, 0.32);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.lock-screen-brand {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lock-screen-brand-name {
+  font-weight: 800;
+  font-size: 0.96rem;
+  letter-spacing: -0.02em;
+  color: #FFFFFF;
+}
+
+.lock-screen-pill {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: rgba(63, 111, 125, 0.28);
+  border: 1px solid rgba(92, 153, 170, 0.35);
+  color: #DCE6EA;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.lock-screen-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+}
+
+.lock-screen-title {
+  font-size: 1.24rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: #FFFFFF;
+  margin-top: 6px;
+}
+
+.lock-screen-subtitle {
+  font-size: 0.78rem;
+  color: #9BB0B7;
+  word-break: break-all;
+}
+
+.lock-screen-reason {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #C7D7DC;
+  max-width: 300px;
+  margin-top: 6px;
+}
+
+.lock-biometric-panel {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 0 4px;
+}
+
+.lock-biometric-btn {
+  width: 100%;
+  padding: 24px 16px;
+  border-radius: 22px;
+  border: 1.5px solid #2E4C57;
+  background: linear-gradient(160deg, rgba(63, 111, 125, 0.26) 0%, rgba(27, 46, 53, 0.92) 100%);
+  color: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    filter var(--dur-fast) var(--ease-out);
+}
+
+.lock-biometric-btn:hover:not(:disabled) {
+  border-color: #5C99AA;
+  filter: brightness(1.08);
+}
+
+.lock-biometric-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.lock-biometric-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.lock-biometric-ring {
+  width: 74px;
+  height: 74px;
+  border-radius: 9999px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1.5px solid rgba(16, 185, 129, 0.45);
+  color: #34D399;
+  display: grid;
+  place-items: center;
+}
+
+.lock-biometric-hint {
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: #9BB0B7;
+}
+
+.lock-screen-footer {
+  width: 100%;
+  padding-top: 14px;
+  border-top: 1px solid #223A43;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.lock-logout-link {
+  background: transparent;
+  border: none;
+  color: #F87171;
+  font-size: 0.82rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.lock-logout-link:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.14);
+}
+
+.lock-logout-confirm {
+  width: 100%;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+  font-size: 0.78rem;
+  color: #FECACA;
+}
+
+.lock-logout-confirm-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* Reusable 6-digit PIN Pad */
+.pin-pad-wrapper {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.pin-dots-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 6px 0;
+}
+
+.pin-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  border: 2px solid var(--border-strong);
+  background: transparent;
+  transition: transform 140ms var(--ease-out),
+    background-color 140ms var(--ease-out),
+    border-color 140ms var(--ease-out);
+}
+
+.pin-dot.filled {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  transform: scale(1.12);
+}
+
+.pin-dot.has-error {
+  border-color: var(--accent-rose);
+}
+
+.lock-screen-card .pin-dot {
+  border-color: #466570;
+}
+
+.lock-screen-card .pin-dot.filled {
+  background: #E4DDD4;
+  border-color: #E4DDD4;
+}
+
+.lock-screen-card .pin-dot.has-error {
+  border-color: #F87171;
+}
+
+.pin-error-alert {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--accent-rose-soft);
+  color: var(--accent-rose);
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-align: left;
+  line-height: 1.4;
+}
+
+.lock-screen-card .pin-error-alert {
+  background: rgba(248, 113, 113, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  color: #FCA5A5;
+}
+
+.pin-keypad-grid {
+  width: 100%;
+  max-width: 268px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pin-key-btn {
+  height: 58px;
+  border-radius: 18px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 1.32rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 90ms var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.pin-key-btn:hover:not(:disabled) {
+  background: var(--bg-active);
+  border-color: var(--border-strong);
+}
+
+.pin-key-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.pin-key-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pin-key-action {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+
+.pin-key-action:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  border-color: var(--border-subtle);
+}
+
+.lock-screen-card .pin-key-btn {
+  background: #1B2E35;
+  border-color: #2A434D;
+  color: #F2F5F6;
+}
+
+.lock-screen-card .pin-key-btn:hover:not(:disabled) {
+  background: #243D46;
+  border-color: #467887;
+}
+
+.lock-screen-card .pin-key-action {
+  background: transparent;
+  border-color: transparent;
+  color: #9BB0B7;
+}
+
+.lock-screen-card .pin-key-action:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: #2A434D;
+  color: #FFFFFF;
+}
+
+@keyframes pinShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
+}
+
+.pin-dots-shake {
+  animation: pinShake 320ms ease-in-out;
+}
+
 

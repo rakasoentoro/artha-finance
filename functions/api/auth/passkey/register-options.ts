@@ -8,6 +8,7 @@ import {
   verifySession,
   type PagesContext,
   type PasskeyRow,
+  type UserRow,
 } from '../../../lib/auth';
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
@@ -29,6 +30,19 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
 
   try {
     await ensureAuthTables(db);
+    if (sessionRes.session.userId) {
+      const userRow = await db
+        .prepare('SELECT pin_hash, pin_salt FROM users WHERE id = ?')
+        .bind(sessionRes.session.userId)
+        .first<Pick<UserRow, 'pin_hash' | 'pin_salt'>>();
+      if (!userRow?.pin_hash || !userRow?.pin_salt) {
+        return jsonResponse(
+          { error: 'Buat PIN 6 digit terlebih dahulu sebelum mendaftarkan biometrik.' },
+          400
+        );
+      }
+    }
+
     const body = (await context.request.json().catch(() => ({}))) as {
       promotion?: boolean;
     };
