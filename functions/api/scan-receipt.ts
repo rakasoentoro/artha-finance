@@ -15,6 +15,7 @@ const BASE64_PATTERN = /^[A-Za-z0-9+/=\r\n]+$/;
 const ALLOWED_CATEGORY_HINTS = new Set([
   'cat-food',
   'cat-groceries',
+  'cat-housing',
   'cat-utilities',
   'cat-transport',
   'cat-health',
@@ -82,14 +83,16 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
     });
 
     const prompt = [
-      'Baca nota / struk belanja Indonesia ini dan kembalikan JSON murni saja tanpa markdown.',
-      'Field yang dibutuhkan:',
-      '- amount: number (total akhir yang dibayar dalam Rupiah, angka bulat positif tanpa titik/koma, atau null jika tidak terbaca)',
-      '- merchant: string | null (nama toko/merchant/brand seperti Indomaret, Alfamart, Pertamina, Kopi Kenangan, PLN, dll.)',
-      '- date: string | null (format YYYY-MM-DD jika terlihat pada nota)',
-      '- description: string | null (ringkasan singkat belanjaan, contoh: "Belanja Harian Indomaret")',
-      '- categoryHint: string | null (salah satu: cat-food, cat-groceries, cat-utilities, cat-transport, cat-health, cat-lifestyle, cat-shopping, cat-education, cat-other-out)',
-      '- confidence: number (0 sampai 1)',
+      'Baca nota / struk belanja Indonesia ini secara teliti dan kembalikan JSON murni saja tanpa markdown.',
+      'Struktur field JSON yang wajib dikembalikan:',
+      '- merchant: string | null — nama toko/brand/kafe yang akurat (contoh: "Indomaret", "Alfamidi", "CW Coffee Hijas", "Alfamart", "Pertamina", "Kopi Kenangan"). Jika header berupa nama PT ritel besar, ubah ke nama brand populer ("PT Indomarco Prismatama" -> "Indomaret", "PT Midi Utama Indonesia" -> "Alfamidi", "PT Sumber Alfaria Trijaya" -> "Alfamart", "PT Lion Super Indo" -> "Superindo"). Untuk kafe/resto lokal, pertahankan nama cabang singkat seperti "CW Coffee Hijas".',
+      '- amount: number | null — TOTAL AKHIR yang benar-benar dibayar dalam Rupiah setelah diskon, voucher, pajak/PB1/PPN, dan service (angka bulat positif tanpa titik/koma). JANGAN ambil nominal TUNAI/CASH atau KEMBALIAN.',
+      '- date: string | null — tanggal transaksi format YYYY-MM-DD (dukung format Indonesia seperti DD.MM.YY, DD/MM/YYYY, atau DD MMM YYYY).',
+      '- discount: number | null — total nilai diskon, voucher, promo, potongan harga, atau "anda hemat" dalam Rupiah bulat positif (isi null atau 0 jika tidak ada).',
+      '- description: string | null — ringkasan singkat Bahasa Indonesia (maksimal 60 karakter), contoh: "Belanja di Indomaret" atau "Kopi di CW Coffee Hijas".',
+      '- categoryHint: string | null — pilih SATU ID paling sesuai: "cat-food" (kopi/kafe/resto/makanan/minuman), "cat-groceries" (minimarket/supermarket/sembako seperti Indomaret/Alfamidi/Alfamart), "cat-housing" (sewa/hunian/perkakas rumah), "cat-utilities" (PLN/PDAM/internet/pulsa), "cat-transport" (SPBU/BBM/tol/parkir/ojol), "cat-health" (apotek/klinik/obat/RS), "cat-lifestyle" (hiburan/bioskop/langganan/gym), "cat-shopping" (belanja umum/e-commerce/fashion), "cat-education" (buku/ATK/kursus), atau "cat-other-out".',
+      '- items: array of { "name": string, "qty": number, "price": number } — daftar rincian barang/menu yang dibeli. "price" adalah subtotal baris item tersebut dalam Rupiah bulat (bukan harga satuan jika qty > 1; isi 0 jika tidak jelas) dan "qty" default 1. JANGAN masukkan baris SUBTOTAL, TOTAL, DISKON, VOUCHER, HEMAT, PPN, PB1, SERVICE, TUNAI, atau KEMBALIAN ke dalam items.',
+      '- confidence: number (0 sampai 1).',
     ].join('\n');
 
     const geminiRes = await fetch(
@@ -127,8 +130,14 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       amount?: number | null;
       merchant?: string | null;
       date?: string | null;
+      discount?: number | null;
       description?: string | null;
       categoryHint?: string | null;
+      items?: Array<{
+        name?: unknown;
+        qty?: unknown;
+        price?: unknown;
+      }>;
       confidence?: number;
     };
 
@@ -139,6 +148,29 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       parsed.amount <= 1_000_000_000
         ? Math.round(parsed.amount)
         : undefined;
+
+    const validDiscount =
+      typeof parsed.discount === 'number' &&
+      Number.isFinite(parsed.discount) &&
+      parsed.discount > 0 &&
+      parsed.discount <= 1_000_000_000
+        ? Math.round(parsed.discount)
+        : undefined;
+
+    const validItems = Array.isArray(parsed.items)
+      ? parsed.items
+          .slice(0, 40)
+          .map((item) => {
+            const name = typeof item?.name === 'string' ? item.name.trim().slice(0, 80) : '';
+            const rawQty = typeof item?.qty === 'number' && Number.isFinite(item.qty) ? Math.round(item.qty) : 1;
+            const qty = Math.min(999, Math.max(1, rawQty));
+            const rawPrice =
+              typeof item?.price === 'number' && Number.isFinite(item.price) ? Math.round(item.price) : 0;
+            const price = Math.min(1_000_000_000, Math.max(0, rawPrice));
+            return { name, qty, price };
+          })
+          .filter((item) => item.name.length > 0)
+      : [];
 
     return jsonResponse({
       ok: true,
@@ -153,6 +185,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
           typeof parsed.date === 'string' && isValidCalendarYMD(parsed.date)
             ? parsed.date
             : undefined,
+        discount: validDiscount,
         description:
           typeof parsed.description === 'string' && parsed.description.trim()
             ? parsed.description.trim().slice(0, 140)
@@ -161,6 +194,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
           typeof parsed.categoryHint === 'string' && ALLOWED_CATEGORY_HINTS.has(parsed.categoryHint)
             ? parsed.categoryHint
             : undefined,
+        items: validItems,
         confidence:
           typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
             ? Math.min(1, Math.max(0, parsed.confidence))

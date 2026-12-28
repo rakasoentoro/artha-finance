@@ -1,11 +1,31 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Camera, CheckCircle, Image as ImageIcon, Scan, WarningCircle } from '@phosphor-icons/react';
-import { ModalDialog } from './ModalDialog';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  ArrowCounterClockwise,
+  ArrowLeft,
+  Camera,
+  CaretDoubleRight,
+  Check,
+  Image as ImageIcon,
+  Lightning,
+  LightningSlash,
+  MagnifyingGlassPlus,
+  Plus,
+  Receipt,
+  Sparkle,
+  Tag,
+  Trash,
+  WarningCircle,
+  X,
+} from '@phosphor-icons/react';
 import { CurrencyInput } from './CurrencyInput';
+import { BrandLogo } from './BrandLogo';
+import { AccountTypeIcon, CategoryIcon } from './IconResolver';
 import { useFinance } from '../context/FinanceContext';
 import { compressReceiptImage } from '../utils/image';
-import { parseReceiptText } from '../utils/receiptParser';
-import { getTodayYMD } from '../utils/format';
+import { parseReceiptText, type ReceiptLineItem } from '../utils/receiptParser';
+import { formatCurrency, getAccountBalance, getTodayYMD } from '../utils/format';
+
+export type { ReceiptLineItem };
 
 export interface ReceiptPrefill {
   type?: 'expense' | 'income';
@@ -14,433 +34,1389 @@ export interface ReceiptPrefill {
   description?: string;
   date?: string;
   categoryId?: string;
+  accountId?: string;
+  discount?: number;
+  items?: ReceiptLineItem[];
   receiptNote?: string;
 }
 
 interface ReceiptScannerModalProps {
   open: boolean;
   onClose: () => void;
-  onApply: (prefill: ReceiptPrefill) => void;
+  onApply?: (prefill: ReceiptPrefill) => void;
 }
 
-export function ReceiptScannerModal({ open, onClose, onApply }: ReceiptScannerModalProps) {
-  const { state } = useFinance();
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const cameraFileRef = useRef<HTMLInputElement>(null);
+type ScannerStage = 'camera' | 'scanning' | 'review';
+type CameraState = 'idle' | 'loading' | 'ready' | 'error';
+
+interface TorchTrackCapabilities extends MediaTrackCapabilities {
+  torch?: boolean;
+}
+
+interface TorchConstraintSet extends MediaTrackConstraintSet {
+  torch?: boolean;
+}
+
+const CONFETTI_PIECES = [
+  { x: '-118px', y: '-68px', r: '-42deg', c: '#F4BE4F', d: '0ms', s: 1 },
+  { x: '-92px', y: '-96px', r: '65deg', c: '#10B981', d: '40ms', s: 0.85 },
+  { x: '-64px', y: '-112px', r: '-28deg', c: '#60A5FA', d: '20ms', s: 0.9 },
+  { x: '-36px', y: '-104px', r: '52deg', c: '#3B6A78', d: '60ms', s: 1.05 },
+  { x: '-12px', y: '-118px', r: '-70deg', c: '#F4BE4F', d: '10ms', s: 0.78 },
+  { x: '18px', y: '-112px', r: '48deg', c: '#FB923C', d: '50ms', s: 0.9 },
+  { x: '46px', y: '-98px', r: '-58deg', c: '#10B981', d: '25ms', s: 0.85 },
+  { x: '78px', y: '-106px', r: '74deg', c: '#60A5FA', d: '70ms', s: 1 },
+  { x: '108px', y: '-72px', r: '-35deg', c: '#F4BE4F', d: '30ms', s: 0.95 },
+  { x: '126px', y: '-34px', r: '55deg', c: '#FB923C', d: '80ms', s: 0.8 },
+  { x: '-124px', y: '-22px', r: '36deg', c: '#3B6A78', d: '55ms', s: 0.8 },
+  { x: '-86px', y: '-42px', r: '-60deg', c: '#FB923C', d: '90ms', s: 0.72 },
+  { x: '-44px', y: '-56px', r: '42deg', c: '#10B981', d: '15ms', s: 0.68 },
+  { x: '0px', y: '-76px', r: '-25deg', c: '#60A5FA', d: '45ms', s: 0.75 },
+  { x: '44px', y: '-62px', r: '62deg', c: '#F4BE4F', d: '65ms', s: 0.7 },
+  { x: '84px', y: '-44px', r: '-50deg', c: '#3B6A78', d: '35ms', s: 0.78 },
+  { x: '-102px', y: '8px', r: '-40deg', c: '#10B981', d: '85ms', s: 0.65 },
+  { x: '98px', y: '10px', r: '46deg', c: '#F4BE4F', d: '95ms', s: 0.65 },
+  { x: '-26px', y: '-34px', r: '80deg', c: '#F4BE4F', d: '75ms', s: 0.62 },
+  { x: '28px', y: '-32px', r: '-78deg', c: '#10B981', d: '5ms', s: 0.62 },
+];
+
+const SLIDE_THUMB_SIZE = 52;
+const SLIDE_PADDING = 4;
+const SLIDE_THRESHOLD = 0.82;
+
+interface SlideToSaveProps {
+  disabled?: boolean;
+  saved: boolean;
+  errorShakeKey: number;
+  onAttemptSave: () => boolean;
+}
+
+function SlideToSaveControl({
+  disabled = false,
+  saved,
+  errorShakeKey,
+  onAttemptSave,
+}: SlideToSaveProps) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const draggingRef = useRef(false);
+  const startXRef = useRef(0);
+  const [maxTravel, setMaxTravel] = useState(200);
+  const [offsetPx, setOffsetPx] = useState(0);
+  const [dragging, setDragging] = useState(false);
+
+  const measureMaxTravel = useCallback(() => {
+    const width = trackRef.current?.clientWidth ?? 320;
+    const next = Math.max(80, width - SLIDE_THUMB_SIZE - SLIDE_PADDING * 2);
+    setMaxTravel(next);
+    return next;
+  }, []);
+
+  const effectiveOffset = saved ? maxTravel : offsetPx;
+  const progress = saved ? 1 : Math.min(1, Math.max(0, effectiveOffset / Math.max(1, maxTravel)));
+  const readyToRelease = progress >= SLIDE_THRESHOLD;
+
+  const finishSlide = useCallback(() => {
+    const travel = measureMaxTravel();
+    const accepted = onAttemptSave();
+    if (accepted) {
+      setOffsetPx(travel);
+    } else {
+      setOffsetPx(0);
+    }
+  }, [measureMaxTravel, onAttemptSave]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (disabled || saved) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    measureMaxTravel();
+    draggingRef.current = true;
+    startXRef.current = e.clientX - offsetPx;
+    setDragging(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current || disabled || saved) return;
+    const raw = e.clientX - startXRef.current;
+    const clamped = Math.min(maxTravel, Math.max(0, raw));
+    setOffsetPx(clamped);
+  };
+
+  const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    setDragging(false);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    const ratio = offsetPx / Math.max(1, maxTravel);
+    if (ratio >= SLIDE_THRESHOLD) {
+      finishSlide();
+    } else {
+      setOffsetPx(0);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (disabled || saved) return;
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'End') {
+      e.preventDefault();
+      finishSlide();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const maxT = measureMaxTravel();
+      const next = Math.min(maxT, offsetPx + maxT * 0.25);
+      setOffsetPx(next);
+      if (next / maxT >= SLIDE_THRESHOLD) finishSlide();
+    } else if (e.key === 'ArrowLeft' || e.key === 'Home') {
+      e.preventDefault();
+      setOffsetPx(0);
+    }
+  };
+
+  const fillWidth = saved
+    ? '100%'
+    : `${Math.min(100, ((effectiveOffset + SLIDE_THUMB_SIZE + SLIDE_PADDING) / Math.max(1, maxTravel + SLIDE_THUMB_SIZE + SLIDE_PADDING * 2)) * 100)}%`;
+
+  const labelText = saved
+    ? 'Tersimpan!'
+    : readyToRelease
+      ? 'Lepaskan untuk simpan'
+      : 'Geser untuk simpan';
+
+  return (
+    <div
+      key={errorShakeKey}
+      ref={trackRef}
+      className={`slide-save-track${saved ? ' is-saved' : ''}${readyToRelease ? ' is-ready' : ''}${errorShakeKey > 0 ? ' is-shake' : ''}`}
+      data-disabled={disabled ? 'true' : undefined}
+    >
+      <div
+        className="slide-save-fill"
+        style={{
+          width: fillWidth,
+          transition: dragging ? 'none' : 'width 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+        aria-hidden="true"
+      />
+      <span
+        className={`slide-save-label${saved ? ' is-saved-label' : ''}`}
+        style={{ opacity: saved ? 1 : Math.max(0.22, 1 - progress * 0.65) }}
+        aria-hidden="true"
+      >
+        {labelText}
+      </span>
+      <div
+        role="slider"
+        tabIndex={disabled ? -1 : 0}
+        aria-label="Geser untuk simpan transaksi"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(progress * 100)}
+        aria-valuetext={labelText}
+        aria-disabled={disabled || saved}
+        className={`slide-save-thumb${dragging ? ' is-dragging' : ''}${saved ? ' is-saved-thumb' : ''}`}
+        style={{
+          transform: `translate3d(${offsetPx}px, 0, 0)`,
+          transition: dragging ? 'none' : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onKeyDown={handleKeyDown}
+      >
+        {saved ? (
+          <Check size={24} weight="bold" aria-hidden="true" />
+        ) : (
+          <CaretDoubleRight size={22} weight="bold" aria-hidden="true" />
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function ReceiptScannerModal({ open, onClose }: ReceiptScannerModalProps) {
+  const { state, addTransaction } = useFinance();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const nativeCameraInputRef = useRef<HTMLInputElement>(null);
+  const scanTokenRef = useRef(0);
+  const saveTimerRef = useRef<number | null>(null);
+  const confettiTimerRef = useRef<number | null>(null);
+  const categoryRailRef = useRef<HTMLDivElement>(null);
 
-  const [cameraActive, setCameraActive] = useState(false);
+  const defaultAccountId = useMemo(() => {
+    const activeMemberAcc = state.accounts.find((a) => a.ownerMemberId === state.settings.activeMemberId);
+    return activeMemberAcc?.id ?? state.accounts[0]?.id ?? '';
+  }, [state.accounts, state.settings.activeMemberId]);
+
+  const expenseCategories = useMemo(
+    () => state.categories.filter((c) => c.type === 'expense'),
+    [state.categories]
+  );
+
+  const [stage, setStage] = useState<ScannerStage>('camera');
+  const [cameraState, setCameraState] = useState<CameraState>('idle');
+  const [cameraRetryKey, setCameraRetryKey] = useState(0);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [scanning, setScanning] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [statusText, setStatusText] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [scanDone, setScanDone] = useState(false);
+  const [scanLabel, setScanLabel] = useState('Memindai struk...');
+  const [scanProgress, setScanProgress] = useState<number | null>(null);
   const [scanSource, setScanSource] = useState<'gemini' | 'ocr' | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
 
-  // Editable extracted fields
+  // Confetti state (triggered once per completed scan)
+  const [confettiKey, setConfettiKey] = useState(0);
+  const [showConfetti, setShowConfetti] = useState(false);
+
+  // Lightbox zoom state
+  const [photoZoomOpen, setPhotoZoomOpen] = useState(false);
+
+  // Editable review fields
   const [amount, setAmount] = useState<number | ''>('');
   const [merchant, setMerchant] = useState('');
   const [description, setDescription] = useState('');
   const [date, setDate] = useState(getTodayYMD());
+  const [discount, setDiscount] = useState<number>(0);
   const [categoryId, setCategoryId] = useState('cat-shopping');
+  const [suggestedCategoryId, setSuggestedCategoryId] = useState<string | null>(null);
+  const [accountId, setAccountId] = useState(defaultAccountId);
+  const [items, setItems] = useState<ReceiptLineItem[]>([]);
 
-  const stopCameraStream = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
+  // Inline add item form
+  const [addingItem, setAddingItem] = useState(false);
+  const [newItemName, setNewItemName] = useState('');
+  const [newItemQty, setNewItemQty] = useState('1');
+  const [newItemPrice, setNewItemPrice] = useState<number | ''>('');
+
+  // Slide-to-save state
+  const [saved, setSaved] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [shakeKey, setShakeKey] = useState(0);
+
+  const stopCameraStream = useCallback(() => {
+    const stream = streamRef.current;
+    if (stream) {
+      stream.getTracks().forEach((track) => {
+        try {
+          if (track.kind === 'video') {
+            void track.applyConstraints({ advanced: [{ torch: false } as TorchConstraintSet] }).catch(() => {});
+          }
+        } catch {
+          // Ignore unsupported torch constraint
+        }
+        track.stop();
+      });
       streamRef.current = null;
     }
-  };
-
-  const stopCamera = () => {
-    stopCameraStream();
-    setCameraActive(false);
-  };
-
-  useEffect(() => {
-    if (!open) {
-      stopCameraStream();
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
     }
-    return () => {
-      stopCameraStream();
-    };
-  }, [open]);
+    setTorchSupported(false);
+    setTorchOn(false);
+  }, []);
 
-  const resetAll = () => {
-    stopCamera();
-    setPreviewUrl(null);
-    setScanning(false);
-    setProgress(0);
-    setStatusText('');
-    setError(null);
-    setScanDone(false);
-    setScanSource(null);
+  const clearTimers = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (confettiTimerRef.current !== null) {
+      window.clearTimeout(confettiTimerRef.current);
+      confettiTimerRef.current = null;
+    }
+  }, []);
+
+  const resetReviewFields = useCallback(() => {
     setAmount('');
     setMerchant('');
     setDescription('');
     setDate(getTodayYMD());
-    setCategoryId('cat-shopping');
-  };
+    setDiscount(0);
+    setCategoryId(expenseCategories.find((c) => c.id === 'cat-shopping')?.id ?? expenseCategories[0]?.id ?? 'cat-shopping');
+    setSuggestedCategoryId(null);
+    setAccountId(defaultAccountId);
+    setItems([]);
+    setScanSource(null);
+    setScanError(null);
+    setScanProgress(null);
+    setScanLabel('Memindai struk...');
+    setAddingItem(false);
+    setNewItemName('');
+    setNewItemQty('1');
+    setNewItemPrice('');
+    setSaved(false);
+    setValidationError(null);
+    setPhotoZoomOpen(false);
+    setShowConfetti(false);
+  }, [defaultAccountId, expenseCategories]);
 
-  const handleClose = () => {
-    stopCamera();
-    onClose();
-  };
-
-  const processReceiptBlob = async (file: File | Blob) => {
-    stopCamera();
-    setError(null);
-    setScanDone(false);
-    setScanning(true);
-    setProgress(15);
-    setStatusText('Menyiapkan gambar nota...');
-
-    try {
-      const { base64, dataUrl, mimeType } = await compressReceiptImage(file, 1280, 0.84);
-      setPreviewUrl(dataUrl);
-      setProgress(30);
-      setStatusText('Membaca isi nota...');
-
-      // Try server Gemini Vision endpoint first if configured
-      let handledByServer = false;
-      try {
-        const res = await fetch('/api/scan-receipt', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ imageBase64: base64, mimeType }),
-        });
-        if (res.ok) {
-          const json = (await res.json()) as {
-            ok: boolean;
-            useClientOcr?: boolean;
-            data?: {
-              amount?: number;
-              merchant?: string;
-              date?: string;
-              description?: string;
-              categoryId?: string;
-            };
-          };
-          if (json.ok && json.data) {
-            if (json.data.amount) setAmount(json.data.amount);
-            if (json.data.merchant) setMerchant(json.data.merchant);
-            if (json.data.description) setDescription(json.data.description);
-            if (json.data.date) setDate(json.data.date);
-            if (json.data.categoryId) setCategoryId(json.data.categoryId);
-            setScanSource('gemini');
-            handledByServer = true;
-          }
-        }
-      } catch {
-        // Fallback to client OCR
-      }
-
-      if (!handledByServer) {
-        setStatusText('Memindai teks nota di perangkat (OCR)...');
-        setProgress(45);
-        const Tesseract = await import('tesseract.js');
-        const workerResult = await Tesseract.recognize(dataUrl, 'ind+eng', {
-          logger: (m: { status?: string; progress?: number }) => {
-            if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-              const pct = 45 + Math.round(m.progress * 50);
-              setProgress(pct);
-              setStatusText(`Memindai teks nota... ${Math.round(m.progress * 100)}%`);
-            }
-          },
-        });
-
-        const parsed = parseReceiptText(workerResult.data?.text ?? '');
-        if (parsed.amount) setAmount(parsed.amount);
-        if (parsed.merchant) setMerchant(parsed.merchant);
-        if (parsed.description) setDescription(parsed.description);
-        if (parsed.date) setDate(parsed.date);
-        if (parsed.categoryId) setCategoryId(parsed.categoryId);
-        setScanSource('ocr');
-      }
-
-      setProgress(100);
-      setStatusText('Selesai! Periksa hasil pembacaan sebelum menyimpan.');
-      setScanDone(true);
-    } catch {
-      setError('Gagal memindai nota. Pastikan gambar jelas & pencahayaan cukup, atau isi nominal secara manual.');
-      setScanDone(true);
-    } finally {
-      setScanning(false);
+  // Reset cleanly whenever scanner opens
+  useEffect(() => {
+    if (open) {
+      setStage('camera');
+      setPreviewUrl(null);
+      resetReviewFields();
+    } else {
+      scanTokenRef.current += 1;
+      clearTimers();
+      stopCameraStream();
+      setPhotoZoomOpen(false);
+      setShowConfetti(false);
     }
-  };
+  }, [open, resetReviewFields, clearTimers, stopCameraStream]);
 
-  const handleOpenLiveCamera = async () => {
-    setError(null);
-    if (!navigator.mediaDevices?.getUserMedia) {
-      cameraFileRef.current?.click();
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      scanTokenRef.current += 1;
+      clearTimers();
+      stopCameraStream();
+    };
+  }, [clearTimers, stopCameraStream]);
+
+  // Native <dialog> open/close control (top layer + focus trap)
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  // Intercept Esc / back gesture to close zoom lightbox first or exit scanner cleanly
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const handleCancel = (e: Event) => {
+      e.preventDefault();
+      if (photoZoomOpen) {
+        setPhotoZoomOpen(false);
+        return;
+      }
+      scanTokenRef.current += 1;
+      stopCameraStream();
+      onClose();
+    };
+    dialog.addEventListener('cancel', handleCancel);
+    return () => {
+      dialog.removeEventListener('cancel', handleCancel);
+    };
+  }, [onClose, photoZoomOpen, stopCameraStream]);
+
+  // Start rear camera whenever open && stage === 'camera'
+  useEffect(() => {
+    if (!open || stage !== 'camera') {
+      stopCameraStream();
       return;
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
-        audio: false,
-      });
-      streamRef.current = stream;
-      setCameraActive(true);
-      window.setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          void videoRef.current.play();
+
+    let cancelled = false;
+    setCameraState('loading');
+
+    const startCamera = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        if (!cancelled) setCameraState('error');
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+          audio: false,
+        });
+
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
         }
-      }, 60);
+
+        streamRef.current = stream;
+        const videoTrack = stream.getVideoTracks()[0];
+        if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
+          try {
+            const caps = videoTrack.getCapabilities() as TorchTrackCapabilities;
+            setTorchSupported(Boolean(caps.torch));
+          } catch {
+            setTorchSupported(false);
+          }
+        } else {
+          setTorchSupported(false);
+        }
+
+        const videoEl = videoRef.current;
+        if (videoEl) {
+          videoEl.srcObject = stream;
+          try {
+            await videoEl.play();
+          } catch {
+            // Autoplay fallback handled by muted + playsInline
+          }
+        }
+
+        if (!cancelled) {
+          setCameraState('ready');
+        }
+      } catch {
+        if (!cancelled) {
+          setCameraState('error');
+        }
+      }
+    };
+
+    void startCamera();
+
+    return () => {
+      cancelled = true;
+      stopCameraStream();
+    };
+  }, [open, stage, cameraRetryKey, stopCameraStream]);
+
+  // Scroll the AI-selected category chip into view when entering review
+  useEffect(() => {
+    if (stage !== 'review') return;
+    const timer = window.setTimeout(() => {
+      const rail = categoryRailRef.current;
+      const activeChip = rail?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+      activeChip?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [stage, categoryId]);
+
+  const handleToggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track || !torchSupported) return;
+    const next = !torchOn;
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: next } as TorchConstraintSet],
+      });
+      setTorchOn(next);
     } catch {
-      // Fallback to native camera input on mobile/permission denial
-      cameraFileRef.current?.click();
+      setTorchSupported(false);
+      setTorchOn(false);
     }
   };
 
-  const handleCaptureFrame = () => {
+  const triggerConfettiBurst = useCallback(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    setConfettiKey((k) => k + 1);
+    setShowConfetti(true);
+    if (confettiTimerRef.current !== null) {
+      window.clearTimeout(confettiTimerRef.current);
+    }
+    confettiTimerRef.current = window.setTimeout(() => {
+      setShowConfetti(false);
+      confettiTimerRef.current = null;
+    }, 1500);
+  }, []);
+
+  const processReceiptBlob = useCallback(
+    async (file: File | Blob) => {
+      const token = ++scanTokenRef.current;
+      stopCameraStream();
+      setStage('scanning');
+      setScanLabel('Memindai struk...');
+      setScanProgress(null);
+      setScanError(null);
+      setSaved(false);
+      setValidationError(null);
+      setPhotoZoomOpen(false);
+      setAddingItem(false);
+
+      // Show immediate preview if possible before compression finishes
+      const immediateUrl = URL.createObjectURL(file);
+      setPreviewUrl(immediateUrl);
+
+      try {
+        const { base64, dataUrl, mimeType } = await compressReceiptImage(file, 1440, 0.85);
+        if (scanTokenRef.current !== token) {
+          URL.revokeObjectURL(immediateUrl);
+          return;
+        }
+        setPreviewUrl(dataUrl);
+        URL.revokeObjectURL(immediateUrl);
+
+        let handledByServer = false;
+        try {
+          const res = await fetch('/api/scan-receipt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ imageBase64: base64, mimeType }),
+          });
+          if (scanTokenRef.current !== token) return;
+
+          if (res.ok) {
+            const json = (await res.json()) as {
+              ok: boolean;
+              useClientOcr?: boolean;
+              data?: {
+                amount?: number;
+                merchant?: string;
+                date?: string;
+                discount?: number;
+                description?: string;
+                categoryId?: string;
+                items?: ReceiptLineItem[];
+              };
+            };
+
+            if (json.ok && json.data) {
+              const d = json.data;
+              setAmount(typeof d.amount === 'number' && d.amount > 0 ? d.amount : '');
+              setMerchant(d.merchant ?? '');
+              setDescription(d.description ?? (d.merchant ? `Belanja di ${d.merchant}` : ''));
+              setDate(d.date ?? getTodayYMD());
+              setDiscount(typeof d.discount === 'number' && d.discount > 0 ? d.discount : 0);
+              setItems(Array.isArray(d.items) ? d.items : []);
+              if (d.categoryId && expenseCategories.some((c) => c.id === d.categoryId)) {
+                setCategoryId(d.categoryId);
+                setSuggestedCategoryId(d.categoryId);
+              }
+              setScanSource('gemini');
+              handledByServer = true;
+            }
+          }
+        } catch {
+          // Graceful fallback to on-device Tesseract OCR
+        }
+
+        if (scanTokenRef.current !== token) return;
+
+        if (!handledByServer) {
+          setScanLabel('Memindai struk...');
+          setScanProgress(10);
+          const Tesseract = await import('tesseract.js');
+          if (scanTokenRef.current !== token) return;
+
+          const workerResult = await Tesseract.recognize(dataUrl, 'ind+eng', {
+            logger: (m: { status?: string; progress?: number }) => {
+              if (scanTokenRef.current !== token) return;
+              if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+                setScanProgress(Math.min(99, Math.max(10, Math.round(m.progress * 100))));
+              }
+            },
+          });
+
+          if (scanTokenRef.current !== token) return;
+
+          const parsed = parseReceiptText(workerResult.data?.text ?? '');
+          setAmount(typeof parsed.amount === 'number' && parsed.amount > 0 ? parsed.amount : '');
+          setMerchant(parsed.merchant ?? '');
+          setDescription(parsed.description ?? (parsed.merchant ? `Belanja di ${parsed.merchant}` : ''));
+          setDate(parsed.date ?? getTodayYMD());
+          setDiscount(typeof parsed.discount === 'number' && parsed.discount > 0 ? parsed.discount : 0);
+          setItems(parsed.items);
+          if (parsed.categoryId && expenseCategories.some((c) => c.id === parsed.categoryId)) {
+            setCategoryId(parsed.categoryId);
+            setSuggestedCategoryId(parsed.categoryId);
+          }
+          setScanSource('ocr');
+        }
+
+        if (scanTokenRef.current !== token) return;
+        setScanProgress(100);
+        setStage('review');
+        triggerConfettiBurst();
+      } catch {
+        URL.revokeObjectURL(immediateUrl);
+        if (scanTokenRef.current !== token) return;
+        setScanError(
+          'Sebagian teks struk sulit terbaca. Pastikan foto cukup terang atau lengkapi nominal secara manual.'
+        );
+        setScanSource('ocr');
+        setStage('review');
+      }
+    },
+    [expenseCategories, stopCameraStream, triggerConfettiBurst]
+  );
+
+  const handleShutterClick = () => {
     const video = videoRef.current;
-    if (!video) return;
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 1280;
-    canvas.height = video.videoHeight || 720;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob(
-      (blob) => {
-        if (blob) void processReceiptBlob(blob);
-      },
-      'image/jpeg',
-      0.86
-    );
+    if (cameraState === 'ready' && video && video.videoWidth > 0) {
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        nativeCameraInputRef.current?.click();
+        return;
+      }
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(
+        (blob) => {
+          if (blob) {
+            void processReceiptBlob(blob);
+          } else {
+            nativeCameraInputRef.current?.click();
+          }
+        },
+        'image/jpeg',
+        0.9
+      );
+      return;
+    }
+
+    nativeCameraInputRef.current?.click();
   };
 
-  const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) void processReceiptBlob(file);
+    if (file) {
+      void processReceiptBlob(file);
+    }
     e.target.value = '';
   };
 
-  const handleApply = () => {
-    onApply({
-      type: 'expense',
-      amount: typeof amount === 'number' && amount > 0 ? amount : undefined,
-      merchant: merchant.trim() || undefined,
-      description: description.trim() || (merchant.trim() ? `Belanja di ${merchant.trim()}` : 'Transaksi Nota'),
-      date,
-      categoryId,
-      receiptNote: `Hasil scan nota (${scanSource === 'gemini' ? 'AI Vision' : 'OCR'})`,
-    });
-    resetAll();
+  const handleRetake = () => {
+    scanTokenRef.current += 1;
+    clearTimers();
+    setPhotoZoomOpen(false);
+    setShowConfetti(false);
+    setSaved(false);
+    setValidationError(null);
+    setScanError(null);
+    setScanProgress(null);
+    setStage('camera');
+    setPreviewUrl(null);
+  };
+
+  const handleClose = () => {
+    scanTokenRef.current += 1;
+    clearTimers();
+    stopCameraStream();
     onClose();
   };
 
-  const expenseCategories = state.categories.filter((c) => c.type === 'expense');
+  const handleAddItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = newItemName.trim().slice(0, 80);
+    const parsedQty = Math.min(999, Math.max(1, Math.round(Number(newItemQty) || 1)));
+    const parsedPrice = typeof newItemPrice === 'number' && newItemPrice >= 0 ? Math.round(newItemPrice) : 0;
+    if (!cleanName) return;
+    setItems((prev) => [...prev, { name: cleanName, qty: parsedQty, price: parsedPrice }]);
+    setNewItemName('');
+    setNewItemQty('1');
+    setNewItemPrice('');
+    setAddingItem(false);
+  };
+
+  const handleRemoveItem = (index: number) => {
+    setItems((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const itemsSubtotal = useMemo(
+    () => items.reduce((sum, item) => sum + (Number.isFinite(item.price) ? item.price : 0), 0),
+    [items]
+  );
+
+  const computedNetTotal = useMemo(() => {
+    if (items.length === 0) return 0;
+    return Math.max(0, itemsSubtotal - discount);
+  }, [items.length, itemsSubtotal, discount]);
+
+  const showMatchTotalHint =
+    items.length > 0 &&
+    computedNetTotal > 0 &&
+    typeof amount === 'number' &&
+    Math.abs(computedNetTotal - amount) >= 100;
+
+  const handleSlideSaveAttempt = useCallback((): boolean => {
+    const parsedAmount = typeof amount === 'number' ? Math.round(amount) : 0;
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setValidationError('Masukkan total belanja lebih dari 0 sebelum menyimpan.');
+      setShakeKey((k) => k + 1);
+      return false;
+    }
+
+    const pickedAccount = state.accounts.find((a) => a.id === accountId) ?? state.accounts[0];
+    if (!pickedAccount) {
+      setValidationError('Pilih dompet sumber dana terlebih dahulu.');
+      setShakeKey((k) => k + 1);
+      return false;
+    }
+
+    setValidationError(null);
+    setSaved(true);
+
+    try {
+      navigator.vibrate?.(18);
+    } catch {
+      // Vibration API optional
+    }
+
+    const cleanMerchant = merchant.trim();
+    const txDesc =
+      description.trim() || (cleanMerchant ? `Belanja di ${cleanMerchant}` : 'Transaksi Scan Struk');
+
+    const noteParts: string[] = [];
+    if (items.length > 0) {
+      const previewItems = items
+        .slice(0, 6)
+        .map((it) => `${it.qty > 1 ? `${it.qty}x ` : ''}${it.name}`)
+        .join(', ');
+      const suffix = items.length > 6 ? ` (+${items.length - 6} lainnya)` : '';
+      noteParts.push(`Item: ${previewItems}${suffix}`);
+    }
+    if (discount > 0) {
+      noteParts.push(`Diskon: -${formatCurrency(discount, state.settings.currency, false)}`);
+    }
+
+    saveTimerRef.current = window.setTimeout(() => {
+      addTransaction({
+        type: 'expense',
+        amount: parsedAmount,
+        date: date || getTodayYMD(),
+        description: txDesc,
+        merchant: cleanMerchant || undefined,
+        categoryId: categoryId || expenseCategories[0]?.id || 'cat-shopping',
+        accountId: pickedAccount.id,
+        memberId: pickedAccount.ownerMemberId ?? state.settings.activeMemberId,
+        notes: noteParts.length > 0 ? noteParts.join(' · ') : undefined,
+        receiptNote: `Hasil scan nota (${scanSource === 'gemini' ? 'AI Vision' : 'OCR'})`,
+      });
+      saveTimerRef.current = null;
+      onClose();
+    }, 420);
+
+    return true;
+  }, [
+    amount,
+    accountId,
+    state.accounts,
+    state.settings.currency,
+    state.settings.activeMemberId,
+    merchant,
+    description,
+    items,
+    discount,
+    date,
+    categoryId,
+    expenseCategories,
+    scanSource,
+    addTransaction,
+    onClose,
+  ]);
+
+  const merchantHintText = `${merchant} ${description}`;
 
   return (
-    <ModalDialog open={open} onClose={handleClose} title="Scan Nota / Struk Belanja">
-      <div className="dialog-body form-grid">
-        {/* Source Picker */}
-        {!cameraActive && !scanning && !scanDone && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              Foto struk langsung dari kamera atau pilih dari galeri. Artha akan membaca nominal, toko, dan tanggal otomatis.
-            </p>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+    <dialog
+      ref={dialogRef}
+      className={`scanner-dialog${stage === 'review' ? ' is-review' : ''}`}
+      aria-labelledby={titleId}
+    >
+      {/* Hidden file inputs */}
+      <input
+        ref={nativeCameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="visually-hidden"
+        onChange={handleFileChange}
+      />
+      <input
+        ref={galleryInputRef}
+        type="file"
+        accept="image/*"
+        className="visually-hidden"
+        onChange={handleFileChange}
+      />
+
+      {/* STAGE 1 & 2: FULL-SCREEN CAMERA / SCANNING */}
+      {open && (stage === 'camera' || stage === 'scanning') && (
+        <div className="scanner-camera-shell">
+          {/* Live camera video layer */}
+          {stage === 'camera' && (
+            <video
+              ref={videoRef}
+              className={`scanner-video${cameraState === 'ready' ? ' is-ready' : ''}`}
+              playsInline
+              muted
+              autoPlay
+            />
+          )}
+
+          {/* Blurred dark background for scanning stage */}
+          {stage === 'scanning' && previewUrl && (
+            <img
+              src={previewUrl}
+              alt=""
+              className="scanner-bg-blur"
+              aria-hidden="true"
+            />
+          )}
+
+          <div className="scanner-scrim" aria-hidden="true" />
+
+          {/* Top Transparent Bar */}
+          <header className="scanner-topbar">
+            <button
+              type="button"
+              className="scanner-glass-btn"
+              onClick={stage === 'scanning' ? handleRetake : handleClose}
+              aria-label={stage === 'scanning' ? 'Batalkan pemindaian' : 'Kembali'}
+            >
+              <ArrowLeft size={20} weight="bold" aria-hidden="true" />
+            </button>
+
+            <h1 id={titleId} className="scanner-topbar-title">
+              AI Scan Struk
+            </h1>
+
+            {stage === 'camera' && torchSupported ? (
               <button
                 type="button"
-                className="btn btn-primary"
-                style={{ minHeight: 88, flexDirection: 'column', gap: 8, borderRadius: 16 }}
-                onClick={() => void handleOpenLiveCamera()}
+                className={`scanner-glass-btn${torchOn ? ' is-active' : ''}`}
+                onClick={() => void handleToggleTorch()}
+                aria-label={torchOn ? 'Matikan flash' : 'Nyalakan flash'}
+                aria-pressed={torchOn}
               >
-                <Camera size={26} weight="duotone" aria-hidden="true" />
-                <span>Buka Kamera</span>
+                {torchOn ? (
+                  <Lightning size={20} weight="fill" aria-hidden="true" />
+                ) : (
+                  <LightningSlash size={20} weight="bold" aria-hidden="true" />
+                )}
               </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ minHeight: 88, flexDirection: 'column', gap: 8, borderRadius: 16 }}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <ImageIcon size={26} weight="duotone" aria-hidden="true" />
-                <span>Pilih dari Galeri</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Hidden Inputs */}
-        <input
-          ref={cameraFileRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="visually-hidden"
-          onChange={handleFilePick}
-        />
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          className="visually-hidden"
-          onChange={handleFilePick}
-        />
-
-        {/* Live Camera Viewfinder */}
-        {cameraActive && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ position: 'relative', borderRadius: 16, overflow: 'hidden', background: '#000' }}>
-              <video
-                ref={videoRef}
-                playsInline
-                muted
-                style={{ width: '100%', maxHeight: 340, objectFit: 'cover', display: 'block' }}
-              />
-            </div>
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
-              <button type="button" className="btn btn-primary" onClick={handleCaptureFrame}>
-                <Scan size={17} weight="bold" aria-hidden="true" />
-                Ambil Foto Nota
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={stopCamera}>
-                Batal
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Scanning Progress */}
-        {scanning && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center', padding: '12px 0' }}>
-            {previewUrl && (
-              <img
-                src={previewUrl}
-                alt="Preview nota yang dipindai"
-                style={{ maxHeight: 160, borderRadius: 12, objectFit: 'contain', border: '1px solid var(--border-subtle)' }}
-              />
+            ) : (
+              <div className="scanner-topbar-spacer" aria-hidden="true" />
             )}
-            <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>{statusText}</div>
-            <div className="progress-track" style={{ maxWidth: 280 }}>
-              <div
-                className="progress-fill"
-                style={{ width: `${progress}%`, background: 'var(--hero-teal)' }}
-              />
+          </header>
+
+          {/* Center Viewfinder Frame */}
+          <main className="scanner-stage-center">
+            <div className={`scanner-frame${stage === 'scanning' ? ' is-scanning' : ''}`}>
+              {/* 4 Crisp White Corner Brackets */}
+              <span className="scanner-corner scanner-corner-tl" aria-hidden="true" />
+              <span className="scanner-corner scanner-corner-tr" aria-hidden="true" />
+              <span className="scanner-corner scanner-corner-bl" aria-hidden="true" />
+              <span className="scanner-corner scanner-corner-br" aria-hidden="true" />
+
+              {stage === 'camera' && cameraState === 'loading' && (
+                <div className="scanner-frame-fallback">
+                  <Camera size={32} weight="duotone" aria-hidden="true" />
+                  <span>Membuka kamera belakang...</span>
+                </div>
+              )}
+
+              {stage === 'camera' && cameraState === 'error' && (
+                <div className="scanner-frame-fallback">
+                  <Camera size={36} weight="duotone" aria-hidden="true" />
+                  <strong>Kamera belum tersedia</strong>
+                  <p>
+                    Izinkan akses kamera atau ketuk tombol kuning untuk mengambil foto / pilih dari Galeri.
+                  </p>
+                  <button
+                    type="button"
+                    className="scanner-retry-btn"
+                    onClick={() => setCameraRetryKey((k) => k + 1)}
+                  >
+                    Coba Buka Kamera
+                  </button>
+                </div>
+              )}
+
+              {stage === 'scanning' && previewUrl && (
+                <div className="scanner-photo-wrap">
+                  <img
+                    src={previewUrl}
+                    alt="Struk yang sedang dipindai"
+                    className="scanner-captured-img"
+                  />
+                  <div className="scanner-laser-line" aria-hidden="true" />
+                </div>
+              )}
             </div>
-          </div>
-        )}
 
-        {error && (
-          <div
-            role="alert"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '10px 12px',
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--accent-rose-soft)',
-              color: 'var(--accent-rose)',
-              fontSize: '0.82rem',
-            }}
-          >
-            <WarningCircle size={16} weight="fill" aria-hidden="true" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {/* Review & Edit Extracted Result */}
-        {scanDone && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span className="badge badge-emerald">
-                <CheckCircle size={13} weight="fill" aria-hidden="true" />
-                {scanSource === 'gemini' ? 'Terbaca dengan AI Vision' : 'Terbaca dengan OCR'}
-              </span>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={resetAll}>
-                Scan Ulang
-              </button>
-            </div>
-
-            {previewUrl && (
-              <img
-                src={previewUrl}
-                alt="Foto nota"
-                style={{ maxHeight: 120, borderRadius: 10, objectFit: 'contain', background: 'var(--bg-subtle)' }}
-              />
+            {stage === 'camera' ? (
+              <p className="scanner-hint-pill">Arahkan struk di dalam bingkai</p>
+            ) : (
+              <p className="scanner-status-pill" role="status" aria-live="polite">
+                <Sparkle size={16} weight="fill" className="scanner-status-icon" aria-hidden="true" />
+                <span>
+                  {scanLabel}
+                  {scanProgress !== null && scanProgress > 0 && scanProgress < 100
+                    ? ` ${scanProgress}%`
+                    : ''}
+                </span>
+              </p>
             )}
+          </main>
 
-            <div className="field">
-              <label htmlFor="scan-amount" className="field-label">Nominal Terbaca</label>
-              <CurrencyInput
-                id="scan-amount"
-                value={amount}
-                onChange={setAmount}
-                currency={state.settings.currency}
-                style={{ fontSize: '1.1rem', fontWeight: 700 }}
-              />
-            </div>
-
-            <div className="form-row-2">
-              <div className="field">
-                <label htmlFor="scan-merchant" className="field-label">Toko / Merchant</label>
-                <input
-                  id="scan-merchant"
-                  type="text"
-                  className="input"
-                  value={merchant}
-                  onChange={(e) => setMerchant(e.target.value)}
-                  placeholder="Indomaret, Pertamina, dll."
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="scan-date" className="field-label">Tanggal</label>
-                <input
-                  id="scan-date"
-                  type="date"
-                  className="input mono-num"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="form-row-2">
-              <div className="field">
-                <label htmlFor="scan-desc" className="field-label">Deskripsi</label>
-                <input
-                  id="scan-desc"
-                  type="text"
-                  className="input"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="scan-cat" className="field-label">Kategori</label>
-                <select
-                  id="scan-cat"
-                  className="select"
-                  value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
+          {/* Bottom Controls */}
+          <footer className="scanner-bottombar">
+            {stage === 'camera' ? (
+              <>
+                <div aria-hidden="true" />
+                <button
+                  type="button"
+                  className="scanner-shutter-btn"
+                  onClick={handleShutterClick}
+                  aria-label="Ambil foto struk"
                 >
-                  {expenseCategories.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
+                  <span className="scanner-shutter-inner" />
+                </button>
+                <div className="scanner-gallery-slot">
+                  <button
+                    type="button"
+                    className="scanner-gallery-btn"
+                    onClick={() => galleryInputRef.current?.click()}
+                    aria-label="Pilih foto struk dari galeri"
+                  >
+                    <ImageIcon size={22} weight="duotone" aria-hidden="true" />
+                    <span>Galeri</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="scanner-scanning-footer">
+                <button type="button" className="scanner-cancel-btn" onClick={handleRetake}>
+                  Batalkan &amp; Foto Ulang
+                </button>
               </div>
-            </div>
-          </div>
-        )}
-      </div>
+            )}
+          </footer>
+        </div>
+      )}
 
-      <div className="dialog-footer">
-        <button type="button" className="btn btn-secondary" onClick={handleClose}>
-          Tutup
-        </button>
-        {scanDone && (
-          <button type="button" className="btn btn-primary" onClick={handleApply}>
-            Gunakan untuk Catat Transaksi
-          </button>
-        )}
-      </div>
-    </ModalDialog>
+      {/* STAGE 3: TINJAU STRUK */}
+      {open && stage === 'review' && (
+        <div className="review-shell">
+          {/* Thin Confetti Burst */}
+          {showConfetti && (
+            <div key={confettiKey} className="review-confetti-layer" aria-hidden="true">
+              {CONFETTI_PIECES.map((p, idx) => (
+                <span
+                  key={idx}
+                  className="review-confetti-piece"
+                  style={
+                    {
+                      '--cx': p.x,
+                      '--cy': p.y,
+                      '--cr': p.r,
+                      '--cc': p.c,
+                      '--cd': p.d,
+                      '--cs': p.s,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Header */}
+          <header className="review-topbar">
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon-sm"
+              onClick={handleRetake}
+              aria-label="Foto ulang struk"
+            >
+              <ArrowLeft size={20} weight="bold" aria-hidden="true" />
+            </button>
+
+            <div className="review-topbar-center">
+              <h1 id={titleId} className="review-topbar-title">
+                Tinjau Struk
+              </h1>
+              <span className="review-source-pill">
+                <Sparkle size={12} weight="fill" aria-hidden="true" />
+                {scanSource === 'gemini' ? 'AI Vision' : 'OCR'}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon-sm"
+              onClick={handleClose}
+              aria-label="Tutup pemindai"
+            >
+              <X size={20} weight="bold" aria-hidden="true" />
+            </button>
+          </header>
+
+          {/* Scrollable Review Content */}
+          <main className="review-scroll">
+            <div className="review-container">
+              {scanError && (
+                <div className="review-alert" role="alert">
+                  <WarningCircle size={18} weight="fill" aria-hidden="true" />
+                  <span>{scanError}</span>
+                </div>
+              )}
+
+              {/* Hero Amount + Receipt Thumbnail */}
+              <section className="review-card review-hero-card">
+                <div className="review-hero-main">
+                  <label htmlFor="review-amount" className="review-eyebrow">
+                    Total Belanja
+                  </label>
+                  <CurrencyInput
+                    id="review-amount"
+                    value={amount}
+                    onChange={(val) => {
+                      setAmount(val);
+                      if (validationError) setValidationError(null);
+                    }}
+                    currency={state.settings.currency}
+                    className="review-amount-input mono-num"
+                    placeholder="Rp 0"
+                  />
+                  {discount > 0 && (
+                    <div className="review-discount-chip">
+                      <Tag size={13} weight="fill" aria-hidden="true" />
+                      <span>
+                        Hemat / Diskon {formatCurrency(discount, state.settings.currency, false)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {previewUrl && (
+                  <div className="review-thumb-col">
+                    <button
+                      type="button"
+                      className="review-thumb-btn"
+                      onClick={() => setPhotoZoomOpen(true)}
+                      aria-label="Perbesar foto struk"
+                    >
+                      <img src={previewUrl} alt="Thumbnail foto struk" />
+                      <span className="review-thumb-zoom" aria-hidden="true">
+                        <MagnifyingGlassPlus size={14} weight="bold" />
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="review-retake-chip"
+                      onClick={handleRetake}
+                    >
+                      <ArrowCounterClockwise size={12} weight="bold" aria-hidden="true" />
+                      <span>Foto Ulang</span>
+                    </button>
+                  </div>
+                )}
+              </section>
+
+              {/* Merchant & Date */}
+              <section className="review-card review-fields-card">
+                <div className="field">
+                  <label htmlFor="review-merchant" className="field-label">
+                    Nama Toko / Merchant
+                  </label>
+                  <div className="review-merchant-wrap">
+                    <BrandLogo
+                      text={merchantHintText}
+                      size={32}
+                      fallback={
+                        <span className="review-merchant-fallback" aria-hidden="true">
+                          <Receipt size={16} weight="duotone" />
+                        </span>
+                      }
+                    />
+                    <input
+                      id="review-merchant"
+                      type="text"
+                      className="input review-merchant-input"
+                      value={merchant}
+                      onChange={(e) => setMerchant(e.target.value)}
+                      placeholder="Indomaret, Alfamidi, CW Coffee Hijas..."
+                    />
+                  </div>
+                </div>
+
+                <div className="review-row-split">
+                  <div className="field">
+                    <label htmlFor="review-date" className="field-label">
+                      Tanggal
+                    </label>
+                    <input
+                      id="review-date"
+                      type="date"
+                      className="input mono-num"
+                      value={date}
+                      onChange={(e) => setDate(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="review-desc" className="field-label">
+                      Catatan Ringkas
+                    </label>
+                    <input
+                      id="review-desc"
+                      type="text"
+                      className="input"
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="Otomatis dari nama toko"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* Horizontal Category Chips */}
+              <section className="review-section">
+                <div className="review-section-head">
+                  <h2 className="review-section-title">Kategori</h2>
+                  {suggestedCategoryId && (
+                    <span className="review-ai-hint">
+                      <Sparkle size={11} weight="fill" aria-hidden="true" />
+                      Disarankan AI
+                    </span>
+                  )}
+                </div>
+                <div
+                  ref={categoryRailRef}
+                  className="review-chip-rail"
+                  role="group"
+                  aria-label="Pilih kategori pengeluaran"
+                >
+                  {expenseCategories.map((cat) => {
+                    const active = categoryId === cat.id;
+                    const isSuggested = suggestedCategoryId === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        className={`review-cat-chip${active ? ' is-selected' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => setCategoryId(cat.id)}
+                      >
+                        <span
+                          className="review-cat-dot"
+                          style={{ background: `${cat.color}22`, color: cat.color }}
+                        >
+                          <CategoryIcon name={cat.icon} size={15} />
+                        </span>
+                        <span>{cat.name}</span>
+                        {isSuggested && <span className="review-chip-ai">AI</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Horizontal Wallet Chips */}
+              <section className="review-section">
+                <div className="review-section-head">
+                  <h2 className="review-section-title">Dompet</h2>
+                </div>
+                <div className="review-chip-rail" role="group" aria-label="Pilih dompet sumber dana">
+                  {state.accounts.map((acc) => {
+                    const active = accountId === acc.id;
+                    const bal = getAccountBalance(acc, state.transactions);
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        className={`review-wallet-chip${active ? ' is-selected' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => setAccountId(acc.id)}
+                      >
+                        <BrandLogo
+                          brandKey={acc.brandKey}
+                          text={acc.name}
+                          size={28}
+                          fallback={
+                            <span
+                              className="review-wallet-fallback"
+                              style={{ background: `${acc.color}22`, color: acc.color }}
+                            >
+                              <AccountTypeIcon type={acc.type} size={15} />
+                            </span>
+                          }
+                        />
+                        <div className="review-wallet-meta">
+                          <strong>{acc.name}</strong>
+                          <span className="mono-num">
+                            {formatCurrency(bal, state.settings.currency, state.settings.privacyMode)}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Itemized Receipt Breakdown */}
+              <section className="review-card review-items-card">
+                <div className="review-items-head">
+                  <div className="review-items-title-wrap">
+                    <h2 className="review-section-title">Rincian Item</h2>
+                    <span className="review-count-badge">{items.length}</span>
+                  </div>
+                  <div className="review-items-actions">
+                    {showMatchTotalHint && (
+                      <button
+                        type="button"
+                        className="review-match-btn"
+                        onClick={() => setAmount(computedNetTotal)}
+                      >
+                        Cocokkan {formatCurrency(computedNetTotal, state.settings.currency, false)}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="review-add-item-btn"
+                      onClick={() => setAddingItem((v) => !v)}
+                    >
+                      <Plus size={13} weight="bold" aria-hidden="true" />
+                      <span>Tambah</span>
+                    </button>
+                  </div>
+                </div>
+
+                {addingItem && (
+                  <form className="review-add-item-form" onSubmit={handleAddItem}>
+                    <input
+                      type="text"
+                      className="input"
+                      placeholder="Nama item (mis. Kopi Susu)"
+                      value={newItemName}
+                      onChange={(e) => setNewItemName(e.target.value)}
+                      required
+                    />
+                    <div className="review-add-item-row">
+                      <input
+                        type="number"
+                        min={1}
+                        max={999}
+                        className="input mono-num"
+                        placeholder="Qty"
+                        aria-label="Jumlah item"
+                        value={newItemQty}
+                        onChange={(e) => setNewItemQty(e.target.value)}
+                      />
+                      <CurrencyInput
+                        value={newItemPrice}
+                        onChange={setNewItemPrice}
+                        currency={state.settings.currency}
+                        placeholder="Harga subtotal"
+                        aria-label="Subtotal harga item"
+                      />
+                      <button type="submit" className="btn btn-primary btn-sm">
+                        Ok
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {items.length === 0 && discount <= 0 && !addingItem ? (
+                  <p className="review-empty-items">
+                    Rincian item belum terdeteksi otomatis. Kamu tetap bisa langsung menyimpan atau menambah item secara manual.
+                  </p>
+                ) : (
+                  <ul className="review-items-list">
+                    {items.map((item, idx) => (
+                      <li key={`${item.name}-${idx}`} className="review-item-row">
+                        <div className="review-item-info">
+                          <span className="review-item-qty mono-num">{item.qty}×</span>
+                          <span className="review-item-name">{item.name}</span>
+                        </div>
+                        <div className="review-item-right">
+                          <span className="review-item-price mono-num">
+                            {item.price > 0
+                              ? formatCurrency(item.price, state.settings.currency, false)
+                              : '—'}
+                          </span>
+                          <button
+                            type="button"
+                            className="review-item-del"
+                            onClick={() => handleRemoveItem(idx)}
+                            aria-label={`Hapus item ${item.name}`}
+                          >
+                            <Trash size={14} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+
+                    {discount > 0 && (
+                      <li className="review-item-row is-discount">
+                        <div className="review-item-info">
+                          <Tag size={14} weight="fill" aria-hidden="true" />
+                          <span className="review-item-name">Diskon / Voucher</span>
+                        </div>
+                        <div className="review-item-right">
+                          <span className="review-item-price mono-num">
+                            -{formatCurrency(discount, state.settings.currency, false)}
+                          </span>
+                          <button
+                            type="button"
+                            className="review-item-del"
+                            onClick={() => setDiscount(0)}
+                            aria-label="Hapus potongan diskon"
+                          >
+                            <X size={14} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </li>
+                    )}
+                  </ul>
+                )}
+              </section>
+            </div>
+          </main>
+
+          {/* Sticky Bottom Slide-to-Save Bar */}
+          <footer className="review-footer">
+            <div className="review-footer-inner">
+              {validationError && (
+                <div className="review-validation-msg" role="alert">
+                  <WarningCircle size={15} weight="fill" aria-hidden="true" />
+                  <span>{validationError}</span>
+                </div>
+              )}
+              <SlideToSaveControl
+                saved={saved}
+                errorShakeKey={shakeKey}
+                onAttemptSave={handleSlideSaveAttempt}
+              />
+            </div>
+          </footer>
+
+          {/* Full-screen Zoom Lightbox */}
+          {photoZoomOpen && previewUrl && (
+            <div className="review-lightbox" onClick={() => setPhotoZoomOpen(false)}>
+              <div className="review-lightbox-bar" onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  className="scanner-glass-btn"
+                  onClick={() => setPhotoZoomOpen(false)}
+                  aria-label="Tutup pratinjau foto"
+                >
+                  <X size={20} weight="bold" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="scanner-retake-pill"
+                  onClick={handleRetake}
+                >
+                  <ArrowCounterClockwise size={15} weight="bold" aria-hidden="true" />
+                  <span>Foto Ulang</span>
+                </button>
+              </div>
+              <img
+                src={previewUrl}
+                alt="Foto struk ukuran penuh"
+                className="review-lightbox-img"
+                onClick={(e) => e.stopPropagation()}
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </dialog>
   );
 }

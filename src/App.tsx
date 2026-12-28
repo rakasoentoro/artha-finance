@@ -227,7 +227,7 @@ function ArthaWorkspace() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (txModalOpen || drawerOpen || isLocked || setupStep !== 'idle') return;
+      if (txModalOpen || scannerOpen || drawerOpen || isLocked || setupStep !== 'idle') return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key.toLowerCase() === 'n') {
@@ -240,7 +240,7 @@ function ArthaWorkspace() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [txModalOpen, drawerOpen, isLocked, setupStep]);
+  }, [txModalOpen, scannerOpen, drawerOpen, isLocked, setupStep]);
 
   const handleNavigate = (section: NavSection, filterCategoryId?: string) => {
     setTxCategoryPreset(filterCategoryId ?? 'all');

@@ -417,7 +417,17 @@ export const BRAND_CATALOG: BrandDefinition[] = [
     bg: '#ED1C24',
     fg: '#FFFFFF',
     cardGradient: 'linear-gradient(135deg, #B51219 0%, #ED1C24 100%)',
-    keywords: ['alfamart', 'alfamidi', 'alfagift'],
+    keywords: ['alfamart', 'alfagift', 'sumber alfaria'],
+  },
+  {
+    key: 'alfamidi',
+    label: 'Alfamidi',
+    shortLabel: 'Midi',
+    category: 'merchant',
+    bg: '#D91A2A',
+    fg: '#FFFFFF',
+    cardGradient: 'linear-gradient(135deg, #9E101C 0%, #D91A2A 65%, #F4BE4F 145%)',
+    keywords: ['alfamidi', 'midi utama'],
   },
   {
     key: 'superindo',

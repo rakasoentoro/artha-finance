@@ -21,10 +21,10 @@ Transformasi UI/UX aplikasi web keuangan keluarga **Artha** agar terasa hangat, 
 - [x] Perbarui Bottom Navigation Bar di `src/App.tsx` menjadi floating soft pill dengan tombol **Scan Nota** menonjol (lingkaran kuning) tepat di tengah dan bungkus root app dengan `<MotionConfig reducedMotion="user">`.
 
 ### Fase 2 — Full-Screen AI Scan Nota & Tinjau Struk [Orchestrator Neon - High]
-- [ ] Ganti modal Scan Nota lama (`src/components/ReceiptScannerModal.tsx`) dengan halaman/overlay full-screen (`fixed inset-0 h-[100dvh]`) dengan live camera feed (`facingMode: "environment"`), tombol Back, toggle Flash (jika didukung browser), 4 sudut framing putih, tombol shutter kuning besar di tengah bawah, dan tombol Galeri di kanan bawah.
-- [ ] Tambahkan state **Memindai Struk**: foto struk terkunci di dalam bingkai sudut + animasi garis laser vertikal menyapu struk + pill mengambang `"Memindai struk..."`.
-- [ ] Tingkatkan endpoint/service OCR (`functions/api/scan-receipt.ts`, `src/utils/receiptParser.ts`) agar mengekstrak terstruktur: `merchant_name` (nama toko persis dari header struk, misal "CW Coffee Hijas", "Indomaret", "Alfamidi"), `total_amount`, `date`, `discount_voucher` (opsional), `category_suggestion`, dan array `items` (nama item, qty, harga).
-- [ ] Buat tampilan **Tinjau Struk** dengan confetti ringan saat OCR selesai, total nominal besar yang bisa diedit, badge verifikasi rincian, thumbnail foto struk (bisa diperbesar/foto ulang), field Nama Toko/Merchant, chip pilihan Kategori & Dompet horizontal, daftar Rincian Item, dan kontrol interaktif **"Geser untuk simpan"** (slide-to-confirm pill).
+- [x] Ganti modal Scan Nota lama (`src/components/ReceiptScannerModal.tsx`) dengan halaman/overlay full-screen (`fixed inset-0 h-[100dvh]`) dengan live camera feed (`facingMode: "environment"`), tombol Back, toggle Flash (jika didukung browser), 4 sudut framing putih, tombol shutter kuning besar di tengah bawah, dan tombol Galeri di kanan bawah.
+- [x] Tambahkan state **Memindai Struk**: foto struk terkunci di dalam bingkai sudut + animasi garis laser vertikal menyapu struk + pill mengambang `"Memindai struk..."`.
+- [x] Tingkatkan endpoint/service OCR (`functions/api/scan-receipt.ts`, `src/utils/receiptParser.ts`, `src/data/brandCatalog.ts`) agar mengekstrak terstruktur: `merchant_name` (nama toko persis dari header struk, misal "CW Coffee Hijas", "Indomaret", "Alfamidi"), `total_amount`, `date`, `discount_voucher` (opsional), `category_suggestion`, dan array `items` (nama item, qty, harga).
+- [x] Buat tampilan **Tinjau Struk** dengan confetti ringan saat OCR selesai, total nominal besar yang bisa diedit, badge verifikasi rincian, thumbnail foto struk (bisa diperbesar/foto ulang), field Nama Toko/Merchant, chip pilihan Kategori & Dompet horizontal, daftar Rincian Item, dan kontrol interaktif **"Geser untuk simpan"** (slide-to-confirm pill).
 
 ### Fase 3 — Dual Celebration Motion (Pengeluaran vs. Pemasukan) [Orchestrator Neon - Medium]
 - [ ] Buat komponen `src/components/motion/TransactionSuccessOverlay.tsx` (full-screen overlay, bisa ditutup dengan tap di mana saja atau auto-close setelah ~3.5 detik).
@@ -44,17 +44,18 @@ Transformasi UI/UX aplikasi web keuangan keluarga **Artha** agar terasa hangat, 
 - [ ] Jalankan `npm run build` dan `npm run lint` dan pastikan nol error TypeScript/lint.
 
 ## Log Status Terakhir
-- **Fase Terakhir Selesai**: **Fase 1 — Design System Human-Sense & Maskot Artha**
+- **Fase Terakhir Selesai**: **Fase 2 — Full-Screen AI Scan Nota & Tinjau Struk**
 - **File Dibuat/Diubah**:
-  - `package.json`, `package-lock.json` — menambahkan `framer-motion` (`^15.0.3`).
-  - `index.html` — menambahkan Google Font `Nunito` (`600;700;800`) dan memperbarui `<meta name="theme-color">` ke `#F8F7F4` (light) / `#141413` (dark).
-  - `src/styles/tokens.css` — token Human-Sense warm organic light & soft dark palette, `--font-display`, `--shadow-float`, `--radius-3xl` (`24px`), serta dukungan penuh `color-scheme` & `light-dark()` + fallback.
-  - `src/styles/global.css` — tipografi rounded dengan `text-wrap: balance`, tombol pill, kartu `rounded-3xl` soft diffused shadow, `.btn-gold` berbasis token, serta floating soft pill `.mobile-bottom-nav` dengan tombol tengah **Scan Nota** menonjol dan safe-area padding (`scroll-padding-bottom`, `.content-container`, `.toast-stack`).
-  - `src/components/mascot/ArthaMascot.tsx` — komponen custom SVG `ArthaMascot` (4 state animasi: `idle`, `happy_income`, `chill_expense`, `scanning`, unik `useId()`, menghormati `useReducedMotion()`) + `CategoryMascotAvatar` untuk mini-avatar kategori.
-  - `src/App.tsx` — membungkus root app dengan `<MotionConfig reducedMotion="user">`, menampilkan `<ArthaMascot />` pada brand lockup sidebar, dan memperbarui bottom navigation bar mobile menjadi floating soft pill (`Beranda`, `Transaksi`, `Scan` tengah kuning, `Rekening`, `Profil`).
-  - `PLAN.md` — disesuaikan dengan stack asli Artha (Vite + React 19 + Vanilla CSS + Framer Motion + Cloudflare Pages Functions).
+  - `src/components/ReceiptScannerModal.tsx` — overlay full-screen native `<dialog>` (`100dvh`), live kamera belakang (`environment`), bar atas transparan + toggle flash kondisional, framing 4 sudut putih, shutter kuning besar, Galeri, state scanning dengan garis laser naik-turun, layar **Tinjau Struk** (burst konfeti tipis, nominal besar editable, thumbnail zoom lightbox + foto ulang, input merchant dengan `BrandLogo`, chip Kategori & Dompet horizontal, daftar rincian item + tambah/hapus/diskon/cocokkan total, dan slide-to-confirm **Geser untuk simpan**).
+  - `src/styles/global.css` — style Vanilla CSS ter-scope untuk `.scanner-dialog`, bingkai kamera, animasi laser, confetti burst, review cards, horizontal chip rails, lightbox, dan slide-to-save (lengkap dengan `prefers-reduced-motion`).
+  - `functions/api/scan-receipt.ts` — prompt Gemini Vision yang diperketat (pemetaan nama PT → brand, cabang kafe lokal, total akhir, tanggal, diskon/voucher, saran kategori termasuk `cat-housing`, serta rincian `items`) dengan sanitasi ketat di server.
+  - `src/utils/receiptParser.ts` & `src/data/brandCatalog.ts` — brand `alfamidi`, perbaikan deteksi separator header struk pendek, perbaikan false-positive `cash` dari kata `TUNAI`, serta ekstraksi tanggal `DD.MM.YY`, diskon, dan item 1/2 baris thermal.
+  - `src/App.tsx` — guard `scannerOpen` pada shortcut keyboard `'n'` (tetap mempertahankan `<MotionConfig>`, `<ArthaMascot />`, dan floating pill bottom nav dari Fase 1).
+  - `PLAN.md` — mencentang selesai tugas Fase 2 dan memperbarui log status (`schema.sql` tidak diubah).
 - **Status Build & Lint**:
-  - `npm run build` (`tsc -b && vite build`): **Lulus (0 error)** — built in `1.68s` (`dist/assets/index-BFijjNH3.css` `49.83 kB`, `dist/assets/src-ByUVzwkZ.js` `17.20 kB`, `dist/assets/index-DeYrk0LY.js` `1,041.36 kB`, dengan catatan advisory ukuran chunk >500 kB eksisting).
-  - `npm run lint` (`oxlint`): **Lulus (0 error)** — 9 warning pre-existing di file lama; file baru `ArthaMascot.tsx` **0 error & 0 warning**.
+  - `npm run build` (`tsc -b && vite build`): **Lulus (0 error)** — built in `994ms` (`dist/assets/index-_0UlQpuB.css` `68.42 kB`, `dist/assets/src-DHm3rLAA.js` `17.20 kB`, `dist/assets/index-CnORcpYu.js` `1,087.51 kB`, advisory ukuran chunk >500 kB eksisting).
   - `npx tsc -p tsconfig.functions.json --noEmit`: **Lulus (0 error)**.
-- **Langkah Berikutnya**: Lanjut ke **Fase 2 — Full-Screen AI Scan Nota & Tinjau Struk** (`ReceiptScannerModal.tsx`, `functions/api/scan-receipt.ts`, `src/utils/receiptParser.ts`).
+  - `npm run lint` (`oxlint`): **Lulus (0 error)** — 11 warning (9 pre-existing di file lama + 2 `set-state-in-effect` di `ReceiptScannerModal.tsx`).
+  - Smoke test `parseReceiptText` lulus untuk 3 sampel struk (`Indomaret`, `Alfamidi`, `CW Coffee Hijas`).
+  - `schema.sql` tidak tersentuh.
+- **Langkah Berikutnya**: Lanjut ke **Fase 3 — Dual Celebration Motion (Pengeluaran vs. Pemasukan)** (`src/components/motion/TransactionSuccessOverlay.tsx`, hubungkan ke `ReceiptScannerModal.tsx` dan `TransactionModal.tsx`).
