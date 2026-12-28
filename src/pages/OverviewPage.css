@@ -1,0 +1,856 @@
+/* ==========================================================================
+   OverviewPage (Beranda) — Warm Organic Redesign
+   Scoped with .ov- prefix to prevent collisions with global or other pages.
+   Uses only tokens from src/styles/tokens.css (auto Light & Warm Dark Mode).
+   ========================================================================== */
+
+.ov-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+/* 1. Greeting Header */
+.ov-greeting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.ov-greeting-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ov-greeting-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ov-greeting-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-greeting-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.16rem, 2.8vw, 1.38rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-greeting-sub {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-profile-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-xs);
+  flex-shrink: 0;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.ov-profile-pill:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+/* 2. Hero Saldo + ArthaMascot */
+.ov-hero-card {
+  position: relative;
+  border-radius: var(--radius-3xl);
+  background:
+    radial-gradient(240px 200px at 88% 52%, rgba(255, 200, 61, 0.24) 0%, rgba(255, 200, 61, 0) 72%),
+    linear-gradient(135deg, var(--hero-teal) 0%, var(--hero-teal-deep) 100%);
+  color: #FFFFFF;
+  padding: 24px 26px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.ov-hero-card::before {
+  content: '';
+  position: absolute;
+  inset: auto -48px -76px auto;
+  width: 240px;
+  height: 240px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.07);
+  pointer-events: none;
+}
+
+.ov-hero-card::after {
+  content: '';
+  position: absolute;
+  inset: -60px auto auto -40px;
+  width: 170px;
+  height: 170px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 248, 220, 0.06);
+  pointer-events: none;
+}
+
+.ov-hero-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ov-hero-label-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ov-hero-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.9);
+  letter-spacing: 0.01em;
+}
+
+.ov-hero-eye-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  color: #FFFFFF;
+  display: inline-grid;
+  place-items: center;
+  backdrop-filter: blur(6px);
+  transition: background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.ov-hero-eye-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+  transform: scale(1.05);
+}
+
+.ov-hero-amount {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1.6rem, 4.4vw, 2.25rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+  word-break: break-word;
+}
+
+.ov-hero-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.ov-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: var(--radius-full);
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(6px);
+}
+
+.ov-hero-pill--personal {
+  background: rgba(12, 24, 28, 0.30);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #FFFFFF;
+}
+
+.ov-hero-pill--shared {
+  background: rgba(255, 244, 214, 0.22);
+  border: 1px solid rgba(255, 224, 130, 0.32);
+  color: #FFFDF5;
+}
+
+.ov-hero-mascot-wrap {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 108px;
+  height: 108px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.25);
+}
+
+/* 3. Quick Actions Berikon Karakter */
+.ov-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ov-quick-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-3xl);
+  padding: 14px 8px 13px;
+  color: var(--text-primary);
+  font-size: 0.79rem;
+  font-weight: 700;
+  font-family: var(--font-display);
+  box-shadow: var(--shadow-xs);
+  transition: transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.ov-quick-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.ov-quick-btn:active {
+  transform: translateY(0) scale(0.97);
+}
+
+.ov-quick-badge {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 17px;
+  display: grid;
+  place-items: center;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.ov-quick-btn:hover .ov-quick-badge {
+  transform: scale(1.06) rotate(-2deg);
+}
+
+.ov-quick-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 11px;
+  height: 11px;
+  border-radius: var(--radius-full);
+  border: 2px solid var(--bg-surface);
+}
+
+.ov-quick-badge--record {
+  background: var(--accent-emerald-soft);
+  color: var(--accent-emerald-text);
+}
+
+.ov-quick-badge--record .ov-quick-dot {
+  background: var(--accent-emerald);
+}
+
+.ov-quick-badge--scan {
+  background: var(--accent-gold);
+  color: var(--accent-gold-text);
+  box-shadow: 0 8px 20px rgba(255, 200, 61, 0.36);
+}
+
+.ov-quick-badge--scan .ov-quick-dot {
+  background: var(--accent-emerald);
+  border-color: var(--accent-gold-soft);
+}
+
+.ov-quick-btn--scan {
+  border-color: color-mix(in srgb, var(--accent-gold) 55%, var(--border-subtle));
+  background: linear-gradient(180deg, var(--accent-gold-soft) 0%, var(--bg-surface) 92%);
+}
+
+.ov-quick-btn--scan:hover {
+  border-color: var(--accent-gold);
+  background: linear-gradient(180deg, var(--accent-gold-soft) 0%, var(--bg-hover) 100%);
+  box-shadow: 0 10px 24px rgba(255, 200, 61, 0.22);
+}
+
+.ov-quick-badge--transfer {
+  background: var(--accent-blue-soft);
+  color: var(--accent-blue);
+}
+
+.ov-quick-badge--transfer .ov-quick-dot {
+  background: var(--accent-blue);
+}
+
+.ov-quick-badge--wallet {
+  background: var(--accent-coral-soft);
+  color: var(--accent-coral);
+}
+
+.ov-quick-badge--wallet .ov-quick-dot {
+  background: var(--accent-coral);
+}
+
+/* 4. Banner Streak Catatan Harian Hangat */
+.ov-streak-banner {
+  border-radius: var(--radius-3xl);
+  background: linear-gradient(135deg, var(--accent-gold-soft) 0%, var(--bg-surface) 64%);
+  border: 1px solid color-mix(in srgb, var(--accent-gold) 42%, var(--border-subtle));
+  box-shadow: var(--shadow-sm);
+  padding: 15px 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.ov-streak-avatar {
+  flex-shrink: 0;
+  width: 52px;
+  height: 52px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--accent-gold) 18%, var(--bg-surface));
+  display: grid;
+  place-items: center;
+}
+
+.ov-streak-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ov-streak-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ov-streak-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: var(--radius-full);
+  font-size: 0.7rem;
+  font-weight: 800;
+  background: var(--accent-gold);
+  color: var(--accent-gold-text);
+  letter-spacing: 0.01em;
+}
+
+.ov-streak-pill--muted {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+.ov-streak-title {
+  font-family: var(--font-display);
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.ov-streak-desc {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.ov-streak-cta {
+  flex-shrink: 0;
+  border-radius: var(--radius-full);
+}
+
+/* 5. Ringkasan Pengeluaran Bulan Ini */
+.ov-monthly-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.ov-monthly-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.ov-monthly-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ov-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: var(--radius-full);
+  font-size: 0.73rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ov-status-pill--emerald {
+  background: var(--accent-emerald-soft);
+  color: var(--accent-emerald-text);
+}
+
+.ov-status-pill--amber {
+  background: var(--accent-amber-soft);
+  color: color-mix(in srgb, var(--accent-amber) 82%, var(--text-primary));
+}
+
+.ov-status-pill--rose {
+  background: var(--accent-rose-soft);
+  color: var(--accent-rose);
+}
+
+.ov-status-pill--neutral {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+.ov-monthly-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ov-metric-tile {
+  border-radius: 18px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+}
+
+.ov-metric-tile--income {
+  background: var(--accent-emerald-soft);
+  border-color: color-mix(in srgb, var(--accent-emerald) 24%, transparent);
+}
+
+.ov-metric-tile--expense {
+  background: var(--accent-coral-soft);
+  border-color: color-mix(in srgb, var(--accent-coral) 24%, transparent);
+}
+
+.ov-metric-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.ov-metric-tile--income .ov-metric-label {
+  color: var(--accent-emerald-text);
+}
+
+.ov-metric-tile--expense .ov-metric-label {
+  color: color-mix(in srgb, var(--accent-coral) 82%, var(--text-primary));
+}
+
+.ov-metric-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1rem, 2.6vw, 1.24rem);
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-monthly-progress-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--bg-subtle);
+}
+
+.ov-monthly-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.79rem;
+}
+
+.ov-monthly-net-label {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.ov-monthly-net-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+
+.ov-progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--border-strong) 45%, var(--bg-surface));
+  overflow: hidden;
+}
+
+.ov-progress-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  transition: width var(--dur-slow) var(--ease-out);
+}
+
+.ov-monthly-ratio-note {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+/* Section Headers */
+.ov-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+/* Kas Bersama Card override scoped cleanly */
+.ov-kas-card {
+  border-radius: var(--radius-3xl);
+  padding: 20px 22px;
+}
+
+.ov-kas-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.69rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.72;
+}
+
+.ov-kas-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ov-kas-btn-primary {
+  background: var(--surface-stone-text);
+  color: #FFFFFF;
+  border-radius: var(--radius-full);
+}
+
+.ov-kas-btn-primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.ov-kas-btn-soft {
+  background: rgba(24, 24, 27, 0.10);
+  color: var(--surface-stone-text);
+  border-radius: var(--radius-full);
+}
+
+.ov-kas-btn-soft:hover:not(:disabled) {
+  background: rgba(24, 24, 27, 0.16);
+}
+
+/* Personal Member Balances */
+.ov-member-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ov-member-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 16px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.ov-member-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ov-member-name {
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-member-meta {
+  font-size: 0.73rem;
+  color: var(--text-muted);
+}
+
+/* Recent Transactions */
+.ov-tx-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ov-tx-row {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 11px 8px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: start;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.ov-tx-row:hover {
+  background: var(--bg-hover);
+  border-bottom-color: transparent;
+}
+
+.ov-tx-list li:last-child .ov-tx-row {
+  border-bottom-color: transparent;
+}
+
+.ov-tx-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ov-tx-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ov-tx-title {
+  font-weight: 700;
+  font-size: 0.89rem;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-ocr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  background: var(--accent-gold-soft);
+  border: 1px solid color-mix(in srgb, var(--accent-gold) 45%, transparent);
+  color: color-mix(in srgb, var(--accent-amber) 82%, var(--text-primary));
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 1.25;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.ov-tx-meta {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Friendly Empty States */
+.ov-empty-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 28px 18px;
+  border-radius: 20px;
+  background: var(--bg-subtle);
+}
+
+.ov-empty-title {
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.ov-empty-desc {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  max-width: 340px;
+  line-height: 1.45;
+}
+
+.ov-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* Responsive adjustments */
+@media (max-width: 640px) {
+  .ov-hero-card {
+    padding: 20px 18px;
+    gap: 12px;
+  }
+
+  .ov-hero-mascot-wrap {
+    width: 84px;
+    height: 84px;
+  }
+
+  .ov-hero-mascot-wrap > span,
+  .ov-hero-mascot-wrap svg {
+    width: 74px !important;
+    height: 74px !important;
+  }
+
+  .ov-quick-grid {
+    gap: 8px;
+  }
+
+  .ov-quick-btn {
+    border-radius: 20px;
+    padding: 12px 4px 10px;
+    font-size: 0.73rem;
+    gap: 7px;
+  }
+
+  .ov-quick-badge {
+    width: 42px;
+    height: 42px;
+    border-radius: 14px;
+  }
+
+  .ov-streak-banner {
+    padding: 14px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .ov-streak-cta {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .ov-monthly-metrics {
+    gap: 8px;
+  }
+
+  .ov-metric-tile {
+    padding: 12px;
+  }
+
+  .ov-tx-row {
+    gap: 10px;
+    padding: 10px 4px;
+  }
+
+  .ov-greeting-sub {
+    white-space: normal;
+  }
+}
+
+@media (max-width: 380px) {
+  .ov-hero-mascot-wrap {
+    width: 72px;
+    height: 72px;
+  }
+
+  .ov-hero-mascot-wrap > span,
+  .ov-hero-mascot-wrap svg {
+    width: 64px !important;
+    height: 64px !important;
+  }
+}

@@ -33,10 +33,10 @@ Transformasi UI/UX aplikasi web keuangan keluarga **Artha** agar terasa hangat, 
 - [x] Hubungkan `TransactionSuccessOverlay` ke alur simpan **Scan Nota** DAN form **Catat Transaksi** manual (`src/components/TransactionModal.tsx`, keduanya memicu motion sesuai tipe `income` atau `expense`). Tambahkan efek suara lembut opsional via Web Audio API (tanpa file audio eksternal, hormati silent/mute).
 
 ### Fase 4 — Redesign Halaman Utama Artha (Paralel via `/swarm`) [Orchestrator Neon - Medium]
-- [ ] **Agent A (Beranda)**: Redesign `src/pages/OverviewPage.tsx` dengan sapaan hangat, Hero Card Saldo + Maskot Artha, quick actions berikon karakter, banner streak catatan harian hangat, ringkasan pengeluaran bulan ini, dan transaksi terakhir.
-- [ ] **Agent B (Transaksi)**: Redesign halaman `src/pages/TransactionsPage.tsx` dengan grouping harian rapi, avatar kategori ramah (`CategoryMascotAvatar`), badge `Scan OCR` untuk transaksi dari struk, filter pill bersih, dan visual pemasukan vs pengeluaran yang kontras namun lembut.
-- [ ] **Agent C (Analitik & Anggaran)**: Redesign halaman `src/pages/AnalyticsPage.tsx` & `src/pages/BudgetsPage.tsx` dengan narasi insight manusiawi (misal *"Beneran hemat"*, *"Hari terboros"*, *"Ke mana uangnya pergi"*), progress bar santai, dan maskot pendamping.
-- [ ] **Agent D (Rekening & Tagihan)**: Redesign halaman `src/pages/AccountsPage.tsx` serta `src/pages/RecurringPage.tsx` agar mengikuti kartu `--radius-3xl`, spacing lega, dan hirarki visual yang seragam.
+- [x] **Agent A (Beranda)**: Redesign `src/pages/OverviewPage.tsx` dengan sapaan hangat, Hero Card Saldo + Maskot Artha, quick actions berikon karakter, banner streak catatan harian hangat, ringkasan pengeluaran bulan ini, dan transaksi terakhir.
+- [x] **Agent B (Transaksi)**: Redesign halaman `src/pages/TransactionsPage.tsx` dengan grouping harian rapi, avatar kategori ramah (`CategoryMascotAvatar`), badge `Scan OCR` untuk transaksi dari struk, filter pill bersih, dan visual pemasukan vs pengeluaran yang kontras namun lembut.
+- [x] **Agent C (Analitik & Anggaran)**: Redesign halaman `src/pages/AnalyticsPage.tsx` & `src/pages/BudgetsPage.tsx` dengan narasi insight manusiawi (misal *"Beneran hemat"*, *"Hari terboros"*, *"Ke mana uangnya pergi"*), progress bar santai, dan maskot pendamping.
+- [x] **Agent D (Rekening & Tagihan)**: Redesign halaman `src/pages/AccountsPage.tsx` serta `src/pages/RecurringPage.tsx` agar mengikuti kartu `--radius-3xl`, spacing lega, dan hirarki visual yang seragam.
 
 ### Fase 5 — Audit, Uji Mobile & Build [Orchestrator Neon - Medium]
 - [ ] Pastikan viewport kamera (`100dvh`, `safe-area-inset`) rapi di browser HP/tablet tanpa scroll bocor.
@@ -44,17 +44,15 @@ Transformasi UI/UX aplikasi web keuangan keluarga **Artha** agar terasa hangat, 
 - [ ] Jalankan `npm run build` dan `npm run lint` dan pastikan nol error TypeScript/lint.
 
 ## Log Status Terakhir
-- **Fase Terakhir Selesai**: **Fase 3 — Dual Celebration Motion (Pengeluaran vs. Pemasukan)**
+- **Fase Terakhir Selesai**: **Fase 4 — Redesign Halaman Utama Artha (Paralel via `/swarm`)**
 - **File Dibuat/Diubah**:
-  - `src/utils/celebrationSound.ts` — utilitas Web Audio API (tanpa file mp3 eksternal) dengan persistensi mute `localStorage` (`artha-celebration-sound-muted`): chime arpeggio mayor ceria untuk `income` dan chime marimba tenang + soft stamp thump untuk `expense`.
-  - `src/components/motion/TransactionSuccessOverlay.tsx` — overlay full-screen (`100dvh`) dengan Framer Motion, `ArthaMascot`, dukungan `useReducedMotion`, auto-close `3600ms` dengan progress bar halus, tombol mute/unmute di kanan atas, tap di mana saja / `Escape` / `Enter` / `Space` untuk kembali, serta dua motion kontras: **Income** (latar radial emerald-emas, sunburst rays, 8 koin emas melesat masuk ke maskot, spring squash & stretch, bintang berbinar, hujan 26 konfeti emas/hijau, `"Pemasukan Masuk!"`, `+Rp ...`) dan **Expense** (latar radial warm amber-coral ke teal lembut, busur hembusan angin SVG, 3 struk mini & 3 koin melayang keluar, stempel centang `TERCATAT` teranimasi, maskot melambai tenang, 14 partikel lembut, `"Pengeluaran Tercatat!"`, `-Rp ...`).
-  - `src/styles/global.css` — style Vanilla CSS ter-scope untuk `.tx-celebration-overlay` (`.is-income`, `.is-expense`), sunburst, konfeti, partikel, stamp badge, glassmorphic pill/amount card, responsif mobile `<=420px`, serta aturan `prefers-reduced-motion`.
-  - `src/components/ReceiptScannerModal.tsx` — menambahkan prop `onTransactionSaved` dan memicunya setelah simpan **"Geser untuk simpan"** berhasil.
-  - `src/components/TransactionModal.tsx` — menambahkan prop `onTransactionSaved` dan memicunya untuk transaksi baru `income` maupun `expense` (tidak memicu saat `edit` atau `transfer`).
-  - `src/App.tsx` — mengelola state `celebration`, menjaga shortcut keyboard `'n'` saat overlay aktif, menghubungkan `onTransactionSaved` ke kedua modal, dan me-render `<TransactionSuccessOverlay />`.
-  - `PLAN.md` — mencentang selesai tugas Fase 3 dan memperbarui log status.
+  - `src/pages/OverviewPage.tsx` & `src/pages/OverviewPage.css` (baru, scoped `.ov-`) — sapaan hangat berbasis waktu lokal, Hero Card Saldo `--radius-3xl` + `ArthaMascot` interaktif, 4 quick actions berikon karakter (highlight kuning untuk `Scan Nota`), banner streak catatan harian hangat (client-side), kartu ringkasan pengeluaran bulan ini, daftar transaksi terakhir dengan `CategoryMascotAvatar` & badge `Scan OCR`, serta empty state ramah dengan maskot.
+  - `src/pages/TransactionsPage.tsx` & `src/pages/TransactionsPage.css` (baru, scoped `.txp-`) — ringkasan hangat (`Uang Masuk`, `Uang Keluar`, `Sisa Bersih`), filter pill bersih (search pill, quick type pills, dropdown pill, tombol sort/reset/CSV), pengelompokan transaksi harian (`Hari Ini`, `Kemarin`, tanggal panjang Indonesia + subtotal harian), `CategoryMascotAvatar` (fallback `BrandLogo`), badge `Scan OCR` untuk `receiptNote`, serta empty state dengan `ArthaMascot`.
+  - `src/pages/AnalyticsPage.tsx`, `src/pages/BudgetsPage.tsx`, & `src/pages/AnalyticsBudgets.css` (baru, scoped `.ab-`) — strip insight manusiawi (`Beneran hemat`, `Hari terboros`, `Ke mana uangnya pergi`), skor kesehatan dengan `ArthaMascot`, banner maskot pendamping anggaran, kartu `--radius-3xl`, progress bar lembut (`10px`), `CategoryMascotAvatar`, badge ramah (`Aman banget`, `Mulai mepet`, `Lewat batas`), dan copy jajan harian.
+  - `src/pages/AccountsPage.tsx`, `src/pages/RecurringPage.tsx`, & `src/pages/AccountsRecurring.css` (baru, scoped `.ar-`) — banner dompet `--radius-3xl` + `ArthaMascot`, filter pemilik pill hangat, tombol `Tambah Dompet` pill, banner maskot tagihan rutin, 3 kartu ringkasan `--radius-3xl`, kartu jadwal tagihan dengan `CategoryMascotAvatar` (fallback `BrandLogo`), tombol aksi gold pill (`Bayar Sekarang` / `Catat Masuk`), icon button membulat, dan empty state hangat.
+  - `PLAN.md` — mencentang selesai seluruh tugas Fase 4 dan memperbarui log status.
 - **Status Build & Lint**:
-  - `npm run build` (`tsc -b && vite build`): **Lulus (0 error)** — built in `948ms` (`dist/index.html` `1.80 kB`, `dist/assets/index-DW9YHSiH.css` `74.04 kB`, `dist/assets/src-CEwbLxHC.js` `17.20 kB`, `dist/assets/index-DTILNoM1.js` `1,117.20 kB`, advisory ukuran chunk >500 kB eksisting).
+  - `npm run build` (`tsc -b && vite build`): **Lulus (0 error)** — built in `1.07s` (`dist/index.html` `1.80 kB`, `dist/assets/index-BSG_4CPQ.css` `130.79 kB`, `dist/assets/src-DzAm-08Q.js` `17.20 kB`, `dist/assets/index-gvOG-kFh.js` `1,168.32 kB`, advisory ukuran chunk >500 kB eksisting).
+  - `npm run lint` (`oxlint`): **Lulus (0 error)** — 11 warning pre-existing (0 warning baru pada seluruh file Fase 4).
   - `npx tsc -p tsconfig.functions.json --noEmit`: **Lulus (0 error)**.
-  - `npm run lint` (`oxlint`): **Lulus (0 error)** — 11 warning pre-existing (0 warning baru pada file Fase 3).
-- **Langkah Berikutnya**: Lanjut ke **Fase 4 — Redesign Halaman Utama Artha (Paralel via `/swarm`)** (`OverviewPage.tsx`, `TransactionsPage.tsx`, `AnalyticsPage.tsx`, `BudgetsPage.tsx`, `AccountsPage.tsx`, `RecurringPage.tsx`).
+- **Langkah Berikutnya**: Lanjut ke **Fase 5 — Audit, Uji Mobile & Build**.

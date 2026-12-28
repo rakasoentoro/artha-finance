@@ -1,0 +1,1024 @@
+/* ==========================================================================
+   TransactionsPage — Warm Human-Sense Redesign (Vanilla CSS)
+   All colors use semantic tokens from src/styles/tokens.css so Light Mode
+   and Warm Dark Mode adapt automatically.
+   ========================================================================== */
+
+.txp-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+/* ---------- 1. Warm Summary Strip ---------- */
+.txp-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.txp-summary-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  border-radius: var(--radius-3xl);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  transition: transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.txp-summary-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.txp-summary-card--income {
+  background: color-mix(in srgb, var(--accent-emerald-soft) 68%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--accent-emerald) 22%, var(--border-subtle));
+}
+
+.txp-summary-card--expense {
+  background: color-mix(in srgb, var(--accent-coral-soft) 62%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--accent-coral) 20%, var(--border-subtle));
+}
+
+.txp-summary-card--net {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+}
+
+.txp-summary-card--net.is-negative {
+  background: color-mix(in srgb, var(--accent-rose-soft) 56%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--accent-rose) 22%, var(--border-subtle));
+}
+
+.txp-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.txp-summary-label-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.txp-summary-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-full);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.txp-summary-icon--income {
+  background: var(--accent-emerald-soft);
+  color: var(--accent-emerald-text);
+}
+
+.txp-summary-icon--expense {
+  background: var(--accent-coral-soft);
+  color: var(--accent-coral);
+}
+
+.txp-summary-icon--net {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.txp-summary-icon--net.is-positive {
+  background: var(--accent-blue-soft);
+  color: var(--accent-blue);
+}
+
+.txp-summary-icon--net.is-negative {
+  background: var(--accent-rose-soft);
+  color: var(--accent-rose);
+}
+
+.txp-summary-label {
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  font-weight: 800;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.txp-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.txp-summary-value {
+  font-family: var(--font-mono);
+  font-size: clamp(1.15rem, 2vw, 1.45rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.txp-summary-value--income {
+  color: var(--accent-emerald-text);
+}
+
+.txp-summary-value--expense {
+  color: var(--text-primary);
+}
+
+.txp-summary-value--net-pos {
+  color: var(--accent-blue);
+}
+
+.txp-summary-value--net-neg {
+  color: var(--accent-rose);
+}
+
+.txp-summary-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* ---------- 2. Warm Pill Filter Panel ---------- */
+.txp-filter-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-3xl);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.txp-filter-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.txp-search-box {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 210px;
+}
+
+.txp-search-icon {
+  position: absolute;
+  inset-inline-start: 15px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.txp-search-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 40px 10px 42px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.txp-search-input::placeholder {
+  color: var(--text-muted);
+}
+
+.txp-search-input:hover {
+  border-color: var(--border-strong);
+}
+
+.txp-search-input:focus {
+  outline: none;
+  background: var(--bg-surface);
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 0 3px var(--accent-gold-soft);
+}
+
+/* Hide default WebKit search clear button because we render our own pill clear */
+.txp-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.txp-search-clear {
+  position: absolute;
+  inset-inline-end: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  border: none;
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  box-shadow: var(--shadow-xs);
+  transition: color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.txp-search-clear:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.txp-filter-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+
+.txp-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 15px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--shadow-xs);
+  transition: background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.txp-pill-btn:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+}
+
+.txp-pill-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.txp-pill-btn--ghost {
+  background: var(--bg-subtle);
+  border-color: transparent;
+  color: var(--text-secondary);
+  box-shadow: none;
+}
+
+.txp-pill-btn--ghost:hover:not(:disabled) {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+/* Type pills scrollable strip */
+.txp-type-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.txp-type-row::-webkit-scrollbar {
+  display: none;
+}
+
+.txp-type-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.txp-type-pill:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.txp-type-pill:active {
+  transform: scale(0.97);
+}
+
+.txp-type-pill[aria-pressed='true'] {
+  background: var(--action-primary);
+  color: var(--action-primary-text);
+  border-color: var(--action-primary);
+  box-shadow: var(--shadow-xs);
+}
+
+.txp-type-pill--expense[aria-pressed='true'] {
+  background: var(--accent-coral);
+  color: #FFFFFF;
+  border-color: var(--accent-coral);
+}
+
+.txp-type-pill--income[aria-pressed='true'] {
+  background: var(--accent-emerald);
+  color: #FFFFFF;
+  border-color: var(--accent-emerald);
+}
+
+.txp-type-pill--transfer[aria-pressed='true'] {
+  background: var(--accent-blue);
+  color: #FFFFFF;
+  border-color: var(--accent-blue);
+}
+
+.txp-type-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+}
+
+.txp-type-pill[aria-pressed='true'] .txp-type-dot {
+  background: currentColor !important;
+  opacity: 0.9;
+}
+
+/* Dropdown & sort row */
+.txp-filter-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.txp-select-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.txp-pill-select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 36px;
+  padding: 6px 32px 6px 14px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%),
+    linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 52%, calc(100% - 11px) 52%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  max-width: 200px;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.txp-pill-select:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.txp-pill-select:focus {
+  outline: none;
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 0 3px var(--accent-gold-soft);
+}
+
+.txp-pill-select.is-active {
+  background-color: var(--accent-gold-soft);
+  border-color: color-mix(in srgb, var(--accent-gold) 55%, var(--border-subtle));
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+/* Sort Controls */
+.txp-sort-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.txp-sort-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-inline-end: 2px;
+}
+
+.txp-sort-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.txp-sort-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: var(--radius-full);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.txp-sort-pill:hover {
+  color: var(--text-primary);
+}
+
+.txp-sort-pill[aria-pressed='true'] {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-xs);
+}
+
+/* ---------- 3. Daily Grouped Transaction Cards ---------- */
+.txp-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.txp-group-card {
+  border-radius: var(--radius-3xl);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.txp-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: 14px var(--space-5);
+  background: color-mix(in srgb, var(--bg-subtle) 65%, var(--bg-surface));
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.txp-group-date-block {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.txp-group-date-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-full);
+  display: grid;
+  place-items: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.txp-group-date-icon.is-today {
+  background: var(--accent-gold-soft);
+  border-color: color-mix(in srgb, var(--accent-gold) 45%, var(--border-subtle));
+  color: var(--accent-amber);
+}
+
+.txp-group-title {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.txp-group-subdate {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.txp-group-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.txp-group-subtotals {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.txp-subtotal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.txp-subtotal-pill--in {
+  background: var(--accent-emerald-soft);
+  color: var(--accent-emerald-text);
+}
+
+.txp-subtotal-pill--out {
+  background: var(--accent-coral-soft);
+  color: var(--accent-coral);
+}
+
+.txp-subtotal-pill--net {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+@supports (color: light-dark(white, black)) {
+  .txp-subtotal-pill--out {
+    color: light-dark(#C2410C, #FDBA74);
+  }
+}
+
+/* Transaction List inside Group Card */
+.txp-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.txp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 14px var(--space-5);
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.txp-row:last-child {
+  border-bottom: none;
+}
+
+.txp-row:hover {
+  background: var(--bg-hover);
+}
+
+.txp-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+
+.txp-row-main:focus-visible {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 4px;
+  border-radius: var(--radius-md);
+}
+
+.txp-avatar-wrap {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.txp-row:hover .txp-avatar-wrap {
+  transform: scale(1.04);
+}
+
+.txp-row-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.txp-row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.txp-row-title {
+  font-family: var(--font-display);
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+/* Warm Gold/Amber "Scan OCR" Pill Badge */
+.txp-ocr-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: var(--radius-full);
+  background: var(--accent-gold-soft);
+  border: 1px solid color-mix(in srgb, var(--accent-gold) 48%, transparent);
+  color: var(--accent-amber);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@supports (color: light-dark(white, black)) {
+  .txp-ocr-badge {
+    color: light-dark(#9A5800, #FCD34D);
+  }
+}
+
+.txp-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.txp-cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 0.71rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.txp-cat-chip--income {
+  background: var(--accent-emerald-soft);
+  color: var(--accent-emerald-text);
+}
+
+.txp-cat-chip--transfer {
+  background: var(--accent-blue-soft);
+  color: var(--accent-blue);
+}
+
+.txp-meta-wallet {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.txp-meta-member {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.txp-member-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+}
+
+.txp-meta-sep {
+  color: var(--border-strong);
+  font-size: 0.7rem;
+}
+
+.txp-row-note {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.txp-row-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-shrink: 0;
+}
+
+.txp-amount-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.txp-amount {
+  font-family: var(--font-mono);
+  font-size: 0.96rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.txp-amount--income {
+  color: var(--accent-emerald-text);
+}
+
+.txp-amount--transfer {
+  color: var(--accent-blue);
+}
+
+.txp-amount-date {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.txp-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.txp-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-full);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.txp-icon-btn:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.txp-icon-btn:active {
+  transform: scale(0.93);
+}
+
+.txp-icon-btn--danger:hover {
+  background: var(--accent-rose-soft);
+  border-color: color-mix(in srgb, var(--accent-rose) 28%, transparent);
+  color: var(--accent-rose);
+}
+
+/* ---------- 4. Warm Empty State ---------- */
+.txp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--space-3);
+  padding: var(--space-10) var(--space-6);
+  border-radius: var(--radius-3xl);
+  border: 1px dashed var(--border-strong);
+  background: color-mix(in srgb, var(--bg-subtle) 40%, var(--bg-surface));
+}
+
+.txp-empty-mascot {
+  display: grid;
+  place-items: center;
+  width: 104px;
+  height: 104px;
+  border-radius: var(--radius-full);
+  background: var(--accent-gold-soft);
+  border: 1px solid color-mix(in srgb, var(--accent-gold) 32%, transparent);
+  margin-bottom: var(--space-1);
+}
+
+.txp-empty-title {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.txp-empty-desc {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+  max-width: 380px;
+  line-height: 1.55;
+}
+
+.txp-empty-btn {
+  margin-top: var(--space-2);
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 900px) {
+  .txp-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .txp-summary-card--net {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .txp-summary-grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-3);
+  }
+
+  .txp-summary-card {
+    padding: var(--space-4) var(--space-5);
+  }
+
+  .txp-summary-card--net {
+    grid-column: auto;
+  }
+
+  .txp-filter-card {
+    padding: var(--space-4);
+  }
+
+  .txp-filter-actions {
+    width: 100%;
+    margin-inline-start: 0;
+    justify-content: flex-end;
+  }
+
+  .txp-select-group {
+    width: 100%;
+  }
+
+  .txp-pill-select {
+    flex: 1 1 calc(50% - 4px);
+    max-width: none;
+  }
+
+  .txp-sort-group {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .txp-group-header {
+    padding: 12px var(--space-4);
+  }
+
+  .txp-row {
+    padding: 12px var(--space-4);
+    align-items: flex-start;
+  }
+
+  .txp-row-main {
+    gap: 11px;
+    align-items: flex-start;
+  }
+
+  .txp-row-end {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+  }
+
+  .txp-row-actions {
+    gap: 2px;
+  }
+
+  .txp-icon-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .txp-amount {
+    font-size: 0.88rem;
+  }
+
+  .txp-row-title {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .txp-summary-card,
+  .txp-pill-btn,
+  .txp-type-pill,
+  .txp-sort-pill,
+  .txp-row,
+  .txp-avatar-wrap,
+  .txp-icon-btn {
+    transition: none;
+  }
+}

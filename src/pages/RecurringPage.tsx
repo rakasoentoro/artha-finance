@@ -1,24 +1,28 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  BellRinging,
   CalendarCheck,
+  CheckCircle,
   Clock,
   Pause,
   PencilSimple,
   Play,
   Plus,
-  Repeat,
   Trash,
   WarningCircle,
 } from '@phosphor-icons/react';
 import { useFinance } from '../context/FinanceContext';
 import type { RecurrenceFrequency, RecurringItem } from '../types/finance';
 import { daysUntil, formatCurrency, formatDateID, getTodayYMD } from '../utils/format';
-import { CategoryIcon } from '../components/IconResolver';
 import { BrandLogo } from '../components/BrandLogo';
 import { CurrencyInput } from '../components/CurrencyInput';
 import { detectBrandKey } from '../data/brandCatalog';
 import { ModalDialog } from '../components/ModalDialog';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ArthaMascot, CategoryMascotAvatar } from '../components/mascot/ArthaMascot';
+import './AccountsRecurring.css';
 
 const FREQ_LABELS: Record<RecurrenceFrequency, string> = {
   weekly: 'Mingguan',
@@ -127,85 +131,152 @@ export function RecurringPage() {
   };
 
   const matchingCategories = state.categories.filter((c) => c.type === type);
+  const activeCount = state.recurring.filter((r) => r.active).length;
+  const pausedCount = state.recurring.length - activeCount;
+
+  const bannerTitle =
+    summary.dueSoonCount > 0
+      ? `Ada ${summary.dueSoonCount} tagihan yang segera jatuh tempo`
+      : sortedItems.length === 0
+        ? 'Yuk rapikan jadwal tagihan rutinmu'
+        : 'Semua jadwal rutin aman terkendali';
+
+  const bannerDesc =
+    summary.dueSoonCount > 0
+      ? 'Artha sudah memantau tanggalnya buat kamu — tinggal catat sekali klik saat sudah dibayar.'
+      : sortedItems.length === 0
+        ? 'Catat langganan, listrik, sewa, atau gaji bulanan biar nggak pernah kelewat lagi.'
+        : 'Nggak ada tagihan mepet dalam 7 hari ke depan. Tenang dan santai dulu.';
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-      {/* Summary */}
-      <section className="grid-3">
-        <div className="card" style={{ padding: 'var(--space-5)' }}>
-          <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-            Komitmen Tagihan / Bulan
+    <div className="ar-page">
+      {/* Companion Mascot Banner */}
+      <section
+        className={`ar-recurring-banner${summary.dueSoonCount > 0 ? ' ar-recurring-banner-due' : ''}`}
+        aria-label="Status jadwal rutin"
+      >
+        <div className="ar-recurring-banner-left">
+          <div className="ar-banner-mascot-wrap">
+            <ArthaMascot
+              mood={summary.dueSoonCount > 0 ? 'scanning' : 'idle'}
+              size={64}
+              decorative
+            />
           </div>
-          <div className="mono-num" style={{ fontSize: '1.35rem', fontWeight: 700, marginTop: 4 }}>
+          <div className="ar-banner-copy">
+            <div className="ar-section-title-row">
+              <span
+                className={`badge ${summary.dueSoonCount > 0 ? 'badge-amber' : 'badge-emerald'}`}
+              >
+                {summary.dueSoonCount > 0 ? (
+                  <BellRinging size={12} weight="bold" aria-hidden="true" />
+                ) : (
+                  <CheckCircle size={12} weight="bold" aria-hidden="true" />
+                )}
+                {summary.dueSoonCount > 0 ? 'Perlu perhatian' : 'Semua aman'}
+              </span>
+            </div>
+            <h2 className="ar-banner-title">{bannerTitle}</h2>
+            <p className="ar-banner-desc">{bannerDesc}</p>
+          </div>
+        </div>
+
+        <button type="button" className="btn btn-primary ar-cta-pill" onClick={openCreate}>
+          <Plus size={16} weight="bold" aria-hidden="true" />
+          Tambah Jadwal
+        </button>
+      </section>
+
+      {/* Warm Summary Cards (--radius-3xl) */}
+      <section className="ar-summary-grid" aria-label="Ringkasan transaksi rutin">
+        <div className="ar-summary-card">
+          <div className="ar-summary-top">
+            <span className="ar-summary-label">Tagihan rutin / bulan</span>
+            <span className="ar-summary-icon ar-summary-icon-expense" aria-hidden="true">
+              <ArrowUpRight size={19} weight="bold" />
+            </span>
+          </div>
+          <div className="ar-summary-value">
             {formatCurrency(Math.round(summary.monthlyOut), currency, privacyMode)}
           </div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 4 }}>
-            Estimasi pengeluaran tetap aktif
+          <div className="ar-summary-foot">
+            Estimasi pengeluaran tetap yang masih aktif
           </div>
         </div>
 
-        <div className="card" style={{ padding: 'var(--space-5)' }}>
-          <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-            Pemasukan Rutin / Bulan
+        <div className="ar-summary-card">
+          <div className="ar-summary-top">
+            <span className="ar-summary-label">Pemasukan rutin</span>
+            <span className="ar-summary-icon ar-summary-icon-income" aria-hidden="true">
+              <ArrowDownLeft size={19} weight="bold" />
+            </span>
           </div>
-          <div
-            className="mono-num"
-            style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--accent-emerald)', marginTop: 4 }}
-          >
+          <div className="ar-summary-value ar-summary-value-income">
             {formatCurrency(Math.round(summary.monthlyIn), currency, privacyMode)}
           </div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 4 }}>
-            Gaji & sumber rutin terjadwal
+          <div className="ar-summary-foot">
+            Gaji &amp; sumber pemasukan berkala tiap bulan
           </div>
         </div>
 
-        <div className="card" style={{ padding: 'var(--space-5)' }}>
-          <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-            Jatuh Tempo ≤ 7 Hari
+        <div className="ar-summary-card">
+          <div className="ar-summary-top">
+            <span className="ar-summary-label">Segera jatuh tempo</span>
+            <span
+              className={`ar-summary-icon ${
+                summary.dueSoonCount > 0 ? 'ar-summary-icon-due' : 'ar-summary-icon-calm'
+              }`}
+              aria-hidden="true"
+            >
+              <Clock size={19} weight="bold" />
+            </span>
           </div>
           <div
-            className="mono-num"
-            style={{
-              fontSize: '1.35rem',
-              fontWeight: 700,
-              color: summary.dueSoonCount > 0 ? 'var(--accent-amber)' : 'var(--text-primary)',
-              marginTop: 4,
-            }}
+            className={`ar-summary-value${summary.dueSoonCount > 0 ? ' ar-summary-value-due' : ''}`}
           >
             {summary.dueSoonCount} Tagihan
           </div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 4 }}>
-            Siap dicatat dengan 1 klik
+          <div className="ar-summary-foot">
+            {summary.dueSoonCount > 0
+              ? 'Dalam 7 hari ke depan, siap dicatat 1 klik'
+              : 'Belum ada tagihan mepet minggu ini'}
           </div>
         </div>
       </section>
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <div>
-          <h2 style={{ fontSize: '1.0625rem', fontWeight: 700 }}>Jadwal Tagihan & Transaksi Rutin</h2>
-          <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
-            Kelola sewa, langganan digital, utilitas, dan pemasukan berkala Anda.
-          </p>
+      {/* Section Header */}
+      {sortedItems.length > 0 && (
+        <div className="ar-section-head">
+          <div>
+            <div className="ar-section-title-row">
+              <h2 className="ar-section-title">Daftar Jadwal Rutin</h2>
+              <span className="badge badge-neutral">{activeCount} aktif</span>
+              {pausedCount > 0 && (
+                <span className="badge badge-neutral">{pausedCount} dijeda</span>
+              )}
+            </div>
+            <p className="ar-section-subtitle">
+              Kelola sewa, langganan digital, utilitas, dan pemasukan berkala kamu di sini.
+            </p>
+          </div>
         </div>
-        <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
-          <Plus size={15} weight="bold" aria-hidden="true" />
-          Tambah Jadwal
-        </button>
-      </div>
+      )}
 
       {/* Recurring List */}
       {sortedItems.length === 0 ? (
-        <div className="card empty-state">
-          <div className="empty-state-icon">
-            <Repeat size={24} weight="duotone" aria-hidden="true" />
-          </div>
-          <p>Belum ada jadwal tagihan atau pemasukan rutin.</p>
-          <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
-            Buat Jadwal Rutin
+        <div className="ar-empty-state">
+          <ArthaMascot mood="idle" size={84} decorative />
+          <h2 className="ar-empty-title">Belum ada jadwal rutin nih</h2>
+          <p className="ar-empty-desc">
+            Tambahkan tagihan bulanan, langganan favorit, atau gaji rutin biar Artha bantu ingatkan sebelum jatuh tempo.
+          </p>
+          <button type="button" className="btn btn-primary ar-cta-pill" onClick={openCreate}>
+            <Plus size={16} weight="bold" aria-hidden="true" />
+            Buat Jadwal Pertama
           </button>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+        <div className="ar-rec-list">
           {sortedItems.map((item) => {
             const cat = catMap.get(item.categoryId);
             const acc = accMap.get(item.accountId);
@@ -213,116 +284,104 @@ export function RecurringPage() {
             const isOverdue = item.active && days < 0;
             const isSoon = item.active && days >= 0 && days <= 5;
 
+            const cardStateClass = !item.active
+              ? ' ar-rec-card-paused'
+              : isOverdue
+                ? ' ar-rec-card-overdue'
+                : isSoon
+                  ? ' ar-rec-card-soon'
+                  : '';
+
             return (
-              <article
-                key={item.id}
-                className="card card-interactive"
-                style={{
-                  padding: 'var(--space-4) var(--space-5)',
-                  opacity: item.active ? 1 : 0.62,
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 'var(--space-4)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 220, flex: '1 1 260px' }}>
+              <article key={item.id} className={`ar-rec-card${cardStateClass}`}>
+                <div className="ar-rec-left">
                   <BrandLogo
                     brandKey={item.brandKey}
                     text={item.title}
-                    size={40}
+                    size={46}
                     fallback={
-                      <div
-                        className="cat-avatar"
-                        style={{
-                          width: 40,
-                          height: 40,
-                          background: `${cat?.color ?? '#3F6F7D'}1A`,
-                          color: cat?.color ?? 'var(--hero-teal)',
-                        }}
-                      >
-                        <CategoryIcon name={cat?.icon ?? 'Repeat'} size={19} />
-                      </div>
+                      <CategoryMascotAvatar
+                        categoryId={item.categoryId}
+                        iconName={cat?.icon}
+                        type={item.type}
+                        size={46}
+                      />
                     }
                   />
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <h3 style={{ fontSize: '0.9375rem', fontWeight: 700 }}>{item.title}</h3>
+                  <div className="ar-rec-info">
+                    <div className="ar-rec-title-row">
+                      <h3 className="ar-rec-title">{item.title}</h3>
                       <span className="badge badge-neutral">{FREQ_LABELS[item.frequency]}</span>
                       {!item.active && <span className="badge badge-neutral">Dijeda</span>}
                     </div>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 3 }}>
-                      {cat?.name ?? 'Umum'} · {acc?.name ?? ''}
+                    <div className="ar-rec-meta">
+                      {cat?.name ?? 'Umum'}
+                      {acc?.name ? ` · ${acc.name}` : ''}
                       {item.lastPaidDate ? ` · Terakhir dicatat ${formatDateID(item.lastPaidDate, 'short')}` : ''}
                     </div>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
-                  <div style={{ textAlign: 'end' }}>
+                <div className="ar-rec-right">
+                  <div className="ar-rec-amount-block">
                     <div
-                      className="mono-num"
-                      style={{
-                        fontSize: '1rem',
-                        fontWeight: 700,
-                        color: item.type === 'income' ? 'var(--accent-emerald)' : 'var(--text-primary)',
-                      }}
+                      className={`ar-rec-amount${
+                        item.type === 'income' ? ' ar-rec-amount-income' : ''
+                      }`}
                     >
                       {item.type === 'income' ? '+' : '-'}
                       {formatCurrency(item.amount, currency, privacyMode)}
                     </div>
-                    <div style={{ marginTop: 3 }}>
-                      <span
-                        className={`badge ${
-                          isOverdue ? 'badge-rose' : isSoon ? 'badge-amber' : 'badge-neutral'
-                        }`}
-                      >
-                        <Clock size={11} weight="bold" aria-hidden="true" />
-                        {isOverdue
-                          ? `Lewat ${Math.abs(days)} hari`
-                          : days === 0
-                            ? 'Jatuh tempo hari ini'
-                            : `${formatDateID(item.nextDueDate, 'short')} (${days} hr)`}
-                      </span>
-                    </div>
+                    <span
+                      className={`badge ${
+                        isOverdue ? 'badge-rose' : isSoon ? 'badge-amber' : 'badge-neutral'
+                      }`}
+                    >
+                      <Clock size={11} weight="bold" aria-hidden="true" />
+                      {isOverdue
+                        ? `Lewat ${Math.abs(days)} hari`
+                        : days === 0
+                          ? 'Jatuh tempo hari ini'
+                          : `${formatDateID(item.nextDueDate, 'short')} (${days} hr lagi)`}
+                    </span>
                   </div>
 
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <div className="ar-rec-actions">
                     <button
                       type="button"
-                      className="btn btn-gold btn-sm"
-                      style={{ borderRadius: 999 }}
+                      className="btn btn-gold ar-pay-pill"
                       disabled={!item.active}
                       onClick={() => recordRecurringPayment(item.id)}
                     >
-                      <CalendarCheck size={15} weight="bold" aria-hidden="true" />
-                      {item.type === 'income' ? 'Terima' : 'Bayar'}
+                      <CalendarCheck size={16} weight="bold" aria-hidden="true" />
+                      {item.type === 'income' ? 'Catat Masuk' : 'Bayar Sekarang'}
                     </button>
                     <button
                       type="button"
-                      className="btn btn-ghost btn-icon-sm"
+                      className="ar-icon-pill"
                       onClick={() => updateRecurring(item.id, { active: !item.active })}
                       aria-label={item.active ? `Jeda ${item.title}` : `Aktifkan ${item.title}`}
                       title={item.active ? 'Jeda jadwal' : 'Aktifkan kembali'}
                     >
-                      {item.active ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
+                      {item.active ? <Pause size={16} weight="bold" aria-hidden="true" /> : <Play size={16} weight="bold" aria-hidden="true" />}
                     </button>
                     <button
                       type="button"
-                      className="btn btn-ghost btn-icon-sm"
+                      className="ar-icon-pill"
                       onClick={() => openEdit(item)}
                       aria-label={`Edit ${item.title}`}
+                      title="Edit jadwal"
                     >
-                      <PencilSimple size={15} aria-hidden="true" />
+                      <PencilSimple size={16} weight="bold" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
-                      className="btn btn-danger-ghost btn-icon-sm"
+                      className="ar-icon-pill ar-icon-pill-danger"
                       onClick={() => setConfirmDelete(item)}
                       aria-label={`Hapus ${item.title}`}
+                      title="Hapus jadwal"
                     >
-                      <Trash size={15} aria-hidden="true" />
+                      <Trash size={16} weight="bold" aria-hidden="true" />
                     </button>
                   </div>
                 </div>

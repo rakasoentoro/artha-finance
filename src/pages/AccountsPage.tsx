@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, WarningCircle } from '@phosphor-icons/react';
+import { Plus, Wallet, WarningCircle } from '@phosphor-icons/react';
 import { useFinance } from '../context/FinanceContext';
 import type { Account, AccountType } from '../types/finance';
 import {
@@ -13,6 +13,8 @@ import { BrandLogo } from '../components/BrandLogo';
 import { CurrencyInput } from '../components/CurrencyInput';
 import { ModalDialog } from '../components/ModalDialog';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ArthaMascot } from '../components/mascot/ArthaMascot';
+import './AccountsRecurring.css';
 
 interface AccountsPageProps {
   onQuickTransfer: (fromAccountId: string) => void;
@@ -167,79 +169,135 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
     ? state.transactions.filter((t) => t.accountId === confirmDelete.id || t.toAccountId === confirmDelete.id).length
     : 0;
 
+  const activeMember = memberFilter !== 'all' ? memberMap.get(memberFilter) : undefined;
+  const activeMemberFirst = activeMember?.name.split(' ')[0] ?? '';
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-      {/* Member Filter Pills & Add Button */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <div className="segmented" role="group" aria-label="Filter pemilik rekening">
-          <button
-            type="button"
-            className="segmented-btn"
-            aria-pressed={memberFilter === 'all'}
-            onClick={() => setMemberFilter('all')}
-          >
-            Semua ({enriched.length})
-          </button>
-          {state.members.map((m) => (
+    <div className="ar-page">
+      {/* Warm Member Filter Pills & Primary CTA */}
+      <div className="ar-toolbar">
+        <div className="ar-filter-scroll">
+          <div className="ar-segmented" role="group" aria-label="Filter pemilik rekening">
             <button
-              key={m.id}
               type="button"
-              className="segmented-btn"
-              aria-pressed={memberFilter === m.id}
-              onClick={() => setMemberFilter(m.id)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              className="ar-segmented-btn"
+              aria-pressed={memberFilter === 'all'}
+              onClick={() => setMemberFilter('all')}
             >
-              <span className="legend-dot" style={{ background: m.color, borderRadius: 99 }} aria-hidden="true" />
-              {m.name.split(' ')[0]}
+              Semua
+              <span className="ar-count-chip">{enriched.length}</span>
             </button>
-          ))}
+            {state.members.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className="ar-segmented-btn"
+                aria-pressed={memberFilter === m.id}
+                onClick={() => setMemberFilter(m.id)}
+              >
+                <span
+                  className="ar-member-dot"
+                  style={{ background: m.color }}
+                  aria-hidden="true"
+                />
+                {m.name.split(' ')[0]}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
-          <Plus size={15} weight="bold" aria-hidden="true" />
-          Tambah Rekening
+        <button type="button" className="btn btn-primary ar-cta-pill" onClick={openCreate}>
+          <Plus size={16} weight="bold" aria-hidden="true" />
+          Tambah Dompet
         </button>
       </div>
 
-      {/* Summary Banner */}
-      <section className="hero-balance-card" style={{ padding: '20px 22px' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, position: 'relative', zIndex: 1 }}>
-          <span style={{ fontSize: '0.78rem', opacity: 0.85 }}>
-            {memberFilter === 'all'
-              ? 'Total Saldo Semua Rekening'
-              : `Saldo Rekening — ${memberMap.get(memberFilter)?.name ?? ''}`}
-          </span>
-          <span className="mono-num" style={{ fontSize: '1.65rem', fontWeight: 800 }}>
-            {formatCurrency(totalAssets - totalLiabilities, currency, privacyMode)}
-          </span>
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, position: 'relative', zIndex: 1, fontSize: '0.78rem' }}>
-          <div>
-            <div style={{ opacity: 0.78 }}>Aset</div>
-            <strong className="mono-num">{formatCurrency(totalAssets, currency, privacyMode)}</strong>
+      {/* Warm Human-Sense Summary Banner */}
+      <section className="ar-wallet-hero" aria-label="Ringkasan saldo dompet">
+        <div className="ar-wallet-hero-main">
+          <div className="ar-wallet-eyebrow-row">
+            <span className="ar-hero-eyebrow-pill">
+              <Wallet size={14} weight="duotone" aria-hidden="true" />
+              {memberFilter === 'all'
+                ? 'Total Saldo Semua Dompet'
+                : `Dompet ${activeMemberFirst || activeMember?.name || ''}`}
+            </span>
+            <span className="ar-hero-eyebrow-soft">
+              {visibleAccounts.length} dompet aktif
+            </span>
           </div>
-          {totalLiabilities > 0 && (
-            <div>
-              <div style={{ opacity: 0.78 }}>Tagihan</div>
-              <strong className="mono-num" style={{ color: '#FECACA' }}>
-                -{formatCurrency(totalLiabilities, currency, privacyMode)}
-              </strong>
+
+          <div className="ar-wallet-total">
+            {formatCurrency(totalAssets - totalLiabilities, currency, privacyMode)}
+          </div>
+
+          <p className="ar-wallet-hint">
+            {memberFilter === 'all'
+              ? 'Semua rekening bank, e-wallet, dan uang tunai keluarga kumpul rapi di satu tempat.'
+              : `Ringkasan saldo dompet yang dipegang ${activeMember?.name ?? 'anggota ini'}.`}
+          </p>
+
+          <div className="ar-wallet-pills">
+            <div className="ar-stat-pill ar-stat-pill-asset">
+              <span className="ar-stat-pill-dot" aria-hidden="true" />
+              <span className="ar-stat-pill-label">Aset</span>
+              <span className="ar-stat-pill-value">
+                {formatCurrency(totalAssets, currency, privacyMode)}
+              </span>
             </div>
-          )}
+
+            {totalLiabilities > 0 ? (
+              <div className="ar-stat-pill ar-stat-pill-debt">
+                <span className="ar-stat-pill-dot" aria-hidden="true" />
+                <span className="ar-stat-pill-label">Tagihan</span>
+                <span className="ar-stat-pill-value">
+                  -{formatCurrency(totalLiabilities, currency, privacyMode)}
+                </span>
+              </div>
+            ) : (
+              <div className="ar-stat-pill">
+                <span className="ar-stat-pill-label">Tagihan</span>
+                <span className="ar-stat-pill-value">Bebas tagihan</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="ar-hero-mascot-wrap">
+          <ArthaMascot mood="idle" size={76} interactive />
         </div>
       </section>
 
+      {/* Section Header */}
+      {visibleAccounts.length > 0 && (
+        <div className="ar-section-head">
+          <div>
+            <div className="ar-section-title-row">
+              <h2 className="ar-section-title">Kartu &amp; Dompet Kamu</h2>
+              <span className="badge badge-neutral">{visibleAccounts.length} kartu</span>
+            </div>
+            <p className="ar-section-subtitle">
+              Ketuk ikon mata untuk intip nomor rekening, atau langsung transfer antar dompet.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Visual Bank Cards Grid */}
       {visibleAccounts.length === 0 ? (
-        <div className="card empty-state">
-          <p>Belum ada rekening atau e-wallet tercatat di filter ini.</p>
-          <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
-            <Plus size={15} weight="bold" />
-            Tambah Rekening Pertama
+        <div className="ar-empty-state">
+          <ArthaMascot mood="idle" size={84} decorative />
+          <h2 className="ar-empty-title">Belum ada dompet di filter ini</h2>
+          <p className="ar-empty-desc">
+            Yuk tambahkan rekening bank, e-wallet, atau kas tunai biar semua saldo terpantau lebih tenang dan rapi.
+          </p>
+          <button type="button" className="btn btn-primary ar-cta-pill" onClick={openCreate}>
+            <Plus size={16} weight="bold" aria-hidden="true" />
+            Tambah Dompet Pertama
           </button>
         </div>
       ) : (
-        <section className="grid-3" aria-label="Daftar Kartu Rekening dan E-Wallet">
+        <section className="ar-cards-grid" aria-label="Daftar Kartu Rekening dan E-Wallet">
           {visibleAccounts.map((acc) => (
             <BankCardVisual
               key={acc.id}
@@ -290,38 +348,16 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
             {/* Brand Logo Preset Grid (BCA, BRI, SeaBank, Mandiri, GoPay, etc.) */}
             <div className="field">
               <span className="field-label">Pilih Bank / E-Wallet (Logo Asli)</span>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(76px, 1fr))',
-                  gap: 8,
-                  maxHeight: 156,
-                  overflowY: 'auto',
-                  padding: 4,
-                  borderRadius: 12,
-                  background: 'var(--bg-subtle)',
-                }}
-              >
+              <div className="ar-brand-tray">
                 {ACCOUNT_BRAND_PRESETS.map((b) => {
                   const selected = brandKey === b.key;
                   return (
                     <button
                       key={b.key}
                       type="button"
+                      className="ar-brand-tile"
                       onClick={() => pickBrandPreset(b.key)}
                       aria-pressed={selected}
-                      style={{
-                        border: selected ? '2px solid var(--hero-teal)' : '1px solid var(--border-subtle)',
-                        borderRadius: 12,
-                        background: selected ? 'var(--bg-surface)' : 'transparent',
-                        padding: '7px 4px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: 4,
-                        fontSize: '0.66rem',
-                        fontWeight: selected ? 700 : 500,
-                      }}
                     >
                       <BrandLogo brandKey={b.key} size={28} />
                       <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>

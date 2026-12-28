@@ -1,0 +1,844 @@
+/* ==========================================================================
+   Accounts & Recurring Pages — Human-Sense Warm Organic Styling
+   Vanilla CSS using tokens from src/styles/tokens.css
+   Automatic Light Mode & Warm Dark Mode support.
+   ========================================================================== */
+
+.ar-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+/* --------------------------------------------------------------------------
+   Toolbar & Warm Segmented Filter Pills
+   -------------------------------------------------------------------------- */
+
+.ar-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.ar-filter-scroll {
+  display: flex;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.ar-filter-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.ar-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  gap: 4px;
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-xs);
+}
+
+.ar-segmented-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 15px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.83rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.ar-segmented-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.ar-segmented-btn[aria-pressed='true'] {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+  font-weight: 700;
+}
+
+.ar-member-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bg-surface) 80%, transparent);
+}
+
+.ar-count-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent-gold-soft);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.ar-segmented-btn[aria-pressed='true'] .ar-count-chip {
+  background: var(--accent-gold);
+  color: var(--accent-gold-text);
+}
+
+.ar-cta-pill {
+  border-radius: var(--radius-full);
+  min-height: 40px;
+  padding: 0 18px;
+  font-weight: 700;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Accounts Hero Summary Banner (--radius-3xl + ArthaMascot)
+   -------------------------------------------------------------------------- */
+
+.ar-wallet-hero {
+  position: relative;
+  border-radius: var(--radius-3xl);
+  padding: 26px 28px;
+  background:
+    radial-gradient(circle at 92% 18%, rgba(255, 200, 61, 0.24) 0%, transparent 42%),
+    radial-gradient(circle at 8% 105%, rgba(255, 255, 255, 0.1) 0%, transparent 45%),
+    linear-gradient(135deg, var(--hero-teal) 0%, var(--hero-teal-deep) 100%);
+  color: #FFFFFF;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.ar-wallet-hero::after {
+  content: '';
+  position: absolute;
+  inset: auto -48px -64px auto;
+  width: 220px;
+  height: 220px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+}
+
+.ar-wallet-hero-main {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ar-wallet-eyebrow-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ar-hero-eyebrow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #FFFFFF;
+  font-size: 0.76rem;
+  font-weight: 700;
+  backdrop-filter: blur(6px);
+}
+
+.ar-hero-eyebrow-soft {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 200, 61, 0.22);
+  border: 1px solid rgba(255, 224, 128, 0.3);
+  color: #FFF6D1;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.ar-wallet-total {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1.65rem, 3vw, 2.2rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  color: #FFFFFF;
+}
+
+.ar-wallet-hint {
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.84);
+  max-width: 52ch;
+}
+
+.ar-wallet-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.ar-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 0.79rem;
+  backdrop-filter: blur(8px);
+}
+
+.ar-stat-pill-label {
+  color: rgba(255, 255, 255, 0.82);
+  font-weight: 600;
+}
+
+.ar-stat-pill-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.ar-stat-pill-asset .ar-stat-pill-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: #6EE7B7;
+  box-shadow: 0 0 0 3px rgba(110, 231, 183, 0.22);
+}
+
+.ar-stat-pill-debt {
+  background: rgba(254, 202, 202, 0.16);
+  border-color: rgba(254, 202, 202, 0.32);
+}
+
+.ar-stat-pill-debt .ar-stat-pill-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: #FCA5A5;
+  box-shadow: 0 0 0 3px rgba(252, 165, 165, 0.22);
+}
+
+.ar-stat-pill-debt .ar-stat-pill-value {
+  color: #FEE2E2;
+}
+
+.ar-hero-mascot-wrap {
+  position: relative;
+  z-index: 1;
+  width: 98px;
+  height: 98px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  box-shadow: 0 10px 26px rgba(12, 24, 28, 0.18);
+  backdrop-filter: blur(8px);
+}
+
+/* --------------------------------------------------------------------------
+   Section Heading
+   -------------------------------------------------------------------------- */
+
+.ar-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.ar-section-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ar-section-title {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.ar-section-subtitle {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   Accounts Bank Cards Grid
+   -------------------------------------------------------------------------- */
+
+.ar-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 312px), 1fr));
+  gap: var(--space-5);
+}
+
+.ar-cards-grid > * {
+  min-width: 0;
+  transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.ar-cards-grid > *:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+/* Modal Brand Preset Picker */
+.ar-brand-tray {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 8px;
+  max-height: 162px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.ar-brand-tile {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: transparent;
+  padding: 8px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.ar-brand-tile:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ar-brand-tile[aria-pressed='true'] {
+  border: 2px solid var(--accent-gold);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 700;
+  box-shadow: var(--shadow-xs);
+}
+
+/* --------------------------------------------------------------------------
+   Recurring Companion Mascot Banner (--radius-3xl)
+   -------------------------------------------------------------------------- */
+
+.ar-recurring-banner {
+  position: relative;
+  border-radius: var(--radius-3xl);
+  padding: 22px 26px;
+  background:
+    radial-gradient(circle at 6% 15%, var(--accent-gold-soft) 0%, transparent 45%),
+    radial-gradient(circle at 96% 85%, var(--accent-emerald-soft) 0%, transparent 44%),
+    var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  overflow: hidden;
+}
+
+.ar-recurring-banner-due {
+  background:
+    radial-gradient(circle at 6% 15%, var(--accent-amber-soft) 0%, transparent 48%),
+    radial-gradient(circle at 96% 85%, var(--accent-gold-soft) 0%, transparent 44%),
+    var(--bg-surface);
+  border-color: color-mix(in srgb, var(--accent-amber) 34%, var(--border-subtle));
+}
+
+.ar-recurring-banner-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ar-banner-mascot-wrap {
+  width: 78px;
+  height: 78px;
+  border-radius: var(--radius-2xl);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ar-recurring-banner-due .ar-banner-mascot-wrap {
+  background: var(--accent-amber-soft);
+  border-color: color-mix(in srgb, var(--accent-amber) 28%, transparent);
+}
+
+.ar-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ar-banner-title {
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.ar-banner-desc {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  line-height: 1.48;
+  max-width: 58ch;
+}
+
+/* --------------------------------------------------------------------------
+   Recurring 3 Summary Cards (--radius-3xl)
+   -------------------------------------------------------------------------- */
+
+.ar-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+
+.ar-summary-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-3xl);
+  padding: 22px 24px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.ar-summary-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.ar-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.ar-summary-label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.ar-summary-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-full);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ar-summary-icon-expense {
+  background: var(--accent-coral-soft);
+  color: var(--accent-coral);
+}
+
+.ar-summary-icon-income {
+  background: var(--accent-emerald-soft);
+  color: var(--accent-emerald-text);
+}
+
+.ar-summary-icon-due {
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber);
+}
+
+.ar-summary-icon-calm {
+  background: var(--accent-gold-soft);
+  color: var(--text-primary);
+}
+
+.ar-summary-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1.3rem, 2vw, 1.58rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+.ar-summary-value-income {
+  color: var(--accent-emerald-text);
+}
+
+.ar-summary-value-due {
+  color: var(--accent-amber);
+}
+
+.ar-summary-foot {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+/* --------------------------------------------------------------------------
+   Recurring Item Cards (--radius-3xl)
+   -------------------------------------------------------------------------- */
+
+.ar-rec-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.ar-rec-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-3xl);
+  padding: 20px 24px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-6);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.ar-rec-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+.ar-rec-card-paused {
+  opacity: 0.68;
+  border-style: dashed;
+  background: var(--bg-subtle);
+  box-shadow: none;
+}
+
+.ar-rec-card-paused:hover {
+  opacity: 0.9;
+  transform: none;
+  box-shadow: var(--shadow-xs);
+}
+
+.ar-rec-card-overdue {
+  border-color: color-mix(in srgb, var(--accent-rose) 36%, var(--border-subtle));
+}
+
+.ar-rec-card-soon {
+  border-color: color-mix(in srgb, var(--accent-amber) 36%, var(--border-subtle));
+}
+
+.ar-rec-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 220px;
+  flex: 1 1 280px;
+}
+
+.ar-rec-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ar-rec-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ar-rec-title {
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.ar-rec-meta {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.ar-rec-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-5);
+  margin-inline-start: auto;
+}
+
+.ar-rec-amount-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.ar-rec-amount {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.08rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.ar-rec-amount-income {
+  color: var(--accent-emerald-text);
+}
+
+.ar-rec-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ar-pay-pill {
+  min-height: 38px;
+  padding: 0 18px;
+  border-radius: var(--radius-full);
+  font-size: 0.83rem;
+  font-weight: 700;
+  gap: 7px;
+}
+
+.ar-icon-pill {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  display: inline-grid;
+  place-items: center;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.ar-icon-pill:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  transform: translateY(-1px);
+}
+
+.ar-icon-pill:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.ar-icon-pill-danger {
+  color: var(--accent-rose);
+  background: var(--accent-rose-soft);
+  border-color: color-mix(in srgb, var(--accent-rose) 18%, transparent);
+}
+
+.ar-icon-pill-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-rose) 20%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--accent-rose) 38%, transparent);
+  color: var(--accent-rose);
+}
+
+/* --------------------------------------------------------------------------
+   Warm Empty State (--radius-3xl + ArthaMascot)
+   -------------------------------------------------------------------------- */
+
+.ar-empty-state {
+  background:
+    radial-gradient(circle at 50% 0%, var(--accent-gold-soft) 0%, transparent 55%),
+    var(--bg-surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-3xl);
+  padding: 44px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  box-shadow: var(--shadow-xs);
+}
+
+.ar-empty-title {
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.ar-empty-desc {
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+  max-width: 44ch;
+  line-height: 1.5;
+}
+
+/* --------------------------------------------------------------------------
+   Responsive Adjustments
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 960px) {
+  .ar-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ar-summary-grid > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 720px) {
+  .ar-wallet-hero {
+    padding: 22px 20px;
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: var(--space-4);
+  }
+
+  .ar-hero-mascot-wrap {
+    width: 82px;
+    height: 82px;
+  }
+
+  .ar-recurring-banner {
+    padding: 20px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ar-recurring-banner-left {
+    align-items: flex-start;
+  }
+
+  .ar-banner-mascot-wrap {
+    width: 68px;
+    height: 68px;
+  }
+
+  .ar-recurring-banner .ar-cta-pill {
+    align-self: flex-start;
+  }
+
+  .ar-summary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ar-summary-grid > :last-child {
+    grid-column: auto;
+  }
+
+  .ar-rec-card {
+    padding: 18px 20px;
+  }
+
+  .ar-rec-right {
+    width: 100%;
+    justify-content: space-between;
+    margin-inline-start: 0;
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .ar-rec-amount-block {
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ar-cards-grid > *,
+  .ar-rec-card,
+  .ar-icon-pill,
+  .ar-segmented-btn,
+  .ar-summary-card,
+  .ar-brand-tile {
+    transition: none;
+  }
+
+  .ar-cards-grid > *:hover,
+  .ar-rec-card:hover,
+  .ar-icon-pill:hover:not(:disabled) {
+    transform: none;
+  }
+}

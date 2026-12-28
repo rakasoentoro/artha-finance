@@ -15,10 +15,11 @@ import {
   getMonthKey,
   getRemainingDaysInMonth,
 } from '../utils/format';
-import { CategoryIcon } from '../components/IconResolver';
+import { ArthaMascot, CategoryMascotAvatar } from '../components/mascot/ArthaMascot';
 import { ModalDialog } from '../components/ModalDialog';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { CurrencyInput } from '../components/CurrencyInput';
+import './AnalyticsBudgets.css';
 
 export function BudgetsPage() {
   const { state, upsertBudget, deleteBudget } = useFinance();
@@ -73,6 +74,45 @@ export function BudgetsPage() {
     return { limit, spent, remaining, dailySafe: Math.max(0, remaining) / remainingDays };
   }, [budgetRows, remainingDays]);
 
+  const statusCounts = useMemo(() => {
+    let over = 0;
+    let warn = 0;
+    let safe = 0;
+    for (const row of budgetRows) {
+      if (row.ratio >= 1) over += 1;
+      else if (row.ratio >= row.alertThreshold) warn += 1;
+      else safe += 1;
+    }
+    return { over, warn, safe };
+  }, [budgetRows]);
+
+  const bannerMood =
+    budgetRows.length === 0
+      ? 'empty'
+      : totals.remaining < 0
+        ? 'over'
+        : statusCounts.warn > 0 || statusCounts.over > 0
+          ? 'caution'
+          : 'safe';
+
+  const bannerHeadline =
+    budgetRows.length === 0
+      ? 'Yuk pasang batas jajan biar makin tenang!'
+      : totals.remaining < 0
+        ? 'Yuk rem pelan-pelan, beberapa pos sudah mepet.'
+        : statusCounts.over > 0
+          ? 'Masih ada sisa total, tapi beberapa pos sudah lewat batas.'
+          : statusCounts.warn > 0
+            ? 'Sebagian besar aman, lirik pos yang mulai mepet ya.'
+            : 'Anggaran bulan ini masih aman terkendali!';
+
+  const bannerDesc =
+    budgetRows.length === 0
+      ? 'Dengan batas per kategori, kamu langsung tahu berapa yang masih aman buat jajan tiap hari.'
+      : totals.remaining < 0
+        ? `Total pemakaian sudah lewat ${formatCurrency(Math.abs(totals.remaining), currency, privacyMode)} dari rencana awal. Fokuskan belanja ke kebutuhan utama dulu ya.`
+        : `Sisa ${formatCurrency(totals.remaining, currency, privacyMode)} untuk ${remainingDays} hari ke depan—rata-rata aman jajan sekitar ${formatCurrency(Math.round(totals.dailySafe), currency, privacyMode)}/hari.`;
+
   const openCreate = () => {
     const usedIds = new Set(state.budgets.map((b) => b.categoryId));
     const firstUnused = expenseCategories.find((c) => !usedIds.has(c.id)) ?? expenseCategories[0];
@@ -110,54 +150,82 @@ export function BudgetsPage() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+    <div className="ab-page">
+      {/* Mascot Companion Summary Banner */}
+      <section className="ab-budget-banner" data-mood={bannerMood} aria-label="Ringkasan kondisi anggaran">
+        <div className="ab-budget-banner-main">
+          <ArthaMascot
+            mood={totals.remaining >= 0 ? 'happy_income' : 'chill_expense'}
+            size={68}
+            decorative
+          />
+          <div className="ab-budget-banner-copy">
+            <h2 className="ab-budget-banner-title">{bannerHeadline}</h2>
+            <p className="ab-budget-banner-desc">{bannerDesc}</p>
+          </div>
+        </div>
+        <div className="ab-budget-banner-meta">
+          <span className="badge badge-neutral">{remainingDays} hari lagi</span>
+          {statusCounts.safe > 0 && (
+            <span className="badge ab-badge-emerald">{statusCounts.safe} aman banget</span>
+          )}
+          {statusCounts.warn > 0 && (
+            <span className="badge badge-amber">{statusCounts.warn} mulai mepet</span>
+          )}
+          {statusCounts.over > 0 && (
+            <span className="badge badge-rose">{statusCounts.over} lewat batas</span>
+          )}
+        </div>
+      </section>
+
       {/* Summary Strip */}
       <section className="kpi-grid">
         <div className="kpi-card">
-          <div className="kpi-label">Total Anggaran Bulan Ini</div>
+          <div className="kpi-label">Anggaran Bulan Ini</div>
           <div className="kpi-value">{formatCurrency(totals.limit, currency, privacyMode)}</div>
           <div className="kpi-footer">
-            <span>{budgetRows.length} pos aktif</span>
+            <span>{budgetRows.length} pos lagi dipantau</span>
           </div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">Realisasi Terpakai</div>
+          <div className="kpi-label">Sudah Terpakai</div>
           <div className="kpi-value">{formatCurrency(totals.spent, currency, privacyMode)}</div>
           <div className="kpi-footer">
             <span>
-              {totals.limit > 0 ? `${Math.round((totals.spent / totals.limit) * 100)}% dari batas` : '—'}
+              {totals.limit > 0 ? `${Math.round((totals.spent / totals.limit) * 100)}% dari jatah` : '—'}
             </span>
           </div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">Sisa Anggaran</div>
           <div
-            className="kpi-value"
-            style={{ color: totals.remaining >= 0 ? 'var(--accent-emerald)' : 'var(--accent-rose)' }}
+            className={`kpi-value ${totals.remaining >= 0 ? 'ab-text-emerald' : 'ab-text-rose'}`}
           >
             {formatCurrency(totals.remaining, currency, privacyMode)}
           </div>
           <div className="kpi-footer">
-            <span>Tersisa {remainingDays} hari bulan ini</span>
+            <span>Masih ada {remainingDays} hari bulan ini</span>
           </div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">Batas Aman Harian</div>
-          <div className="kpi-value" style={{ color: 'var(--accent-blue)' }}>
+          <div className="kpi-label">Aman Jajan Harian</div>
+          <div className="kpi-value ab-text-blue">
             {formatCurrency(Math.round(totals.dailySafe), currency, privacyMode)}
           </div>
           <div className="kpi-footer">
-            <span>Rekomendasi per hari</span>
+            <span>Patokan santai per hari</span>
           </div>
         </div>
       </section>
 
       {/* Action Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+      <div className="ab-budget-section-head">
         <div>
-          <h2 style={{ fontSize: '1.0625rem', fontWeight: 700 }}>Alokasi Anggaran Per Kategori</h2>
-          <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
-            Otomatis terhitung dari transaksi pengeluaran pada bulan berjalan.
+          <h2 className="card-title" style={{ fontSize: '1.1rem' }}>
+            Jatah Anggaran per Kategori
+          </h2>
+          <p className="card-description">
+            Otomatis terhitung dari catatan pengeluaran kamu di bulan berjalan.
           </p>
         </div>
         <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
@@ -168,9 +236,20 @@ export function BudgetsPage() {
 
       {/* Budget Cards Grid */}
       {budgetRows.length === 0 ? (
-        <div className="card empty-state">
-          <p>Belum ada pos anggaran bulanan. Tambahkan batas kategori agar pengeluaran lebih terkontrol.</p>
-          <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
+        <div className="card ab-budget-empty">
+          <ArthaMascot mood="idle" size={92} decorative />
+          <h3 className="ab-budget-empty-title">Belum ada pos anggaran nih</h3>
+          <p className="ab-budget-empty-desc">
+            Yuk buat satu atau dua batas kategori dulu—misalnya makan & jajan atau belanja bulanan—supaya
+            uang tetap tenang sampai akhir bulan.
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            style={{ marginTop: 6 }}
+            onClick={openCreate}
+          >
+            <Plus size={15} weight="bold" aria-hidden="true" />
             Buat Anggaran Pertama
           </button>
         </div>
@@ -187,54 +266,43 @@ export function BudgetsPage() {
                 : 'var(--accent-emerald)';
 
             return (
-              <article key={row.id} className="card card-interactive" style={{ padding: 'var(--space-5)' }}>
-                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                    <div
-                      className="cat-avatar"
-                      style={{
-                        background: `${row.category?.color ?? '#64748B'}18`,
-                        color: row.category?.color ?? '#64748B',
-                      }}
-                    >
-                      <CategoryIcon name={row.category?.icon ?? 'DotsThreeCircle'} size={19} />
-                    </div>
-                    <div>
-                      <h3 style={{ fontSize: '0.9375rem', fontWeight: 700 }}>
+              <article key={row.id} className="card card-interactive ab-budget-card">
+                <div className="ab-budget-card-top">
+                  <div className="ab-budget-card-identity">
+                    <CategoryMascotAvatar
+                      categoryId={row.categoryId}
+                      iconName={row.category?.icon}
+                      type="expense"
+                      size={44}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <h3 className="ab-budget-card-title">
                         {row.category?.name ?? 'Kategori'}
                       </h3>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                        Batas harian aman:{' '}
-                        <strong className="mono-num" style={{ color: 'var(--text-secondary)' }}>
-                          {formatCurrency(Math.round(row.dailySafe), currency, privacyMode)}/hr
-                        </strong>
-                      </div>
+                      <p className="ab-budget-daily">
+                        {row.remaining > 0 ? (
+                          <>
+                            Aman jajan sekitar{' '}
+                            <strong className="mono-num">
+                              {formatCurrency(Math.round(row.dailySafe), currency, privacyMode)}/hari
+                            </strong>
+                          </>
+                        ) : row.remaining === 0 ? (
+                          <span>Kuota pas habis bulan ini, tahan dulu ya.</span>
+                        ) : (
+                          <span className="ab-budget-daily-over">
+                            Sudah lewat{' '}
+                            <span className="mono-num">
+                              {formatCurrency(Math.abs(row.remaining), currency, privacyMode)}
+                            </span>{' '}
+                            dari batas
+                          </span>
+                        )}
+                      </p>
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span
-                      className={`badge ${
-                        isOver ? 'badge-rose' : isWarn ? 'badge-amber' : 'badge-emerald'
-                      }`}
-                    >
-                      {isOver ? (
-                        <>
-                          <Warning size={12} weight="fill" aria-hidden="true" />
-                          Melebihi Batas
-                        </>
-                      ) : isWarn ? (
-                        <>
-                          <Warning size={12} weight="fill" aria-hidden="true" />
-                          Waspada ({pct}%)
-                        </>
-                      ) : (
-                        <>
-                          <CheckCircle size={12} weight="fill" aria-hidden="true" />
-                          Aman ({pct}%)
-                        </>
-                      )}
-                    </span>
+                  <div className="ab-budget-card-actions">
                     <button
                       type="button"
                       className="btn btn-ghost btn-icon-sm"
@@ -254,26 +322,45 @@ export function BudgetsPage() {
                   </div>
                 </div>
 
-                <div style={{ marginTop: 'var(--space-4)' }}>
-                  <div className="progress-track" style={{ height: 9 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="ab-budget-badge-row">
+                    <span
+                      className={`badge ${
+                        isOver ? 'badge-rose' : isWarn ? 'badge-amber' : 'ab-badge-emerald'
+                      }`}
+                    >
+                      {isOver ? (
+                        <>
+                          <Warning size={12} weight="fill" aria-hidden="true" />
+                          Lewat batas
+                        </>
+                      ) : isWarn ? (
+                        <>
+                          <Warning size={12} weight="fill" aria-hidden="true" />
+                          Mulai mepet
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle size={12} weight="fill" aria-hidden="true" />
+                          Aman banget
+                        </>
+                      )}
+                    </span>
+                    <span className="mono-num ab-budget-pct">{pct}% terpakai</span>
+                  </div>
+
+                  <div className="ab-progress-track">
                     <div
-                      className="progress-fill"
+                      className="ab-progress-fill"
                       style={{ width: `${Math.min(100, pct)}%`, background: barColor }}
                     />
                   </div>
-                  <div
-                    className="mono-num"
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      marginTop: 10,
-                      fontSize: '0.82rem',
-                    }}
-                  >
+
+                  <div className="mono-num ab-budget-numbers">
                     <span>
                       Terpakai <strong>{formatCurrency(row.spent, currency, privacyMode)}</strong>
                     </span>
-                    <span style={{ color: row.remaining < 0 ? 'var(--accent-rose)' : 'var(--text-secondary)' }}>
+                    <span className={row.remaining < 0 ? 'ab-text-rose' : ''}>
                       {row.remaining >= 0
                         ? `Sisa ${formatCurrency(row.remaining, currency, privacyMode)}`
                         : `Lebih ${formatCurrency(Math.abs(row.remaining), currency, privacyMode)}`}
@@ -290,7 +377,7 @@ export function BudgetsPage() {
       <ModalDialog
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? 'Edit Batas Anggaran' : 'Atur Anggaran Bulanan'}
+        title={editing ? 'Ubah Batas Anggaran' : 'Atur Anggaran Bulanan'}
         size="sm"
       >
         <form onSubmit={handleSubmit} noValidate>
@@ -337,10 +424,10 @@ export function BudgetsPage() {
 
             <div className="field">
               <label htmlFor="bdg-thresh" className="field-label">
-                Peringatan Waspada (%)
+                Pengingat Mulai Mepet (%)
               </label>
               <span className="field-hint">
-                Status berubah menjadi Waspada saat pemakaian mencapai persentase ini.
+                Status berubah jadi Mulai mepet saat pemakaian mencapai persentase ini.
               </span>
               <input
                 id="bdg-thresh"
@@ -371,8 +458,8 @@ export function BudgetsPage() {
         onConfirm={() => {
           if (confirmDelete) deleteBudget(confirmDelete.id);
         }}
-        title="Hapus Anggaran?"
-        message="Batas anggaran untuk kategori ini akan dihapus. Data transaksi tetap tersimpan."
+        title="Hapus Pos Anggaran?"
+        message="Batas anggaran untuk kategori ini akan dihapus. Tenang, data transaksi kamu tetap aman tersimpan."
         confirmLabel="Hapus"
       />
     </div>
