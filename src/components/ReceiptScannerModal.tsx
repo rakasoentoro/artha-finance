@@ -46,20 +46,24 @@ export function ReceiptScannerModal({ open, onClose, onApply }: ReceiptScannerMo
   const [date, setDate] = useState(getTodayYMD());
   const [categoryId, setCategoryId] = useState('cat-shopping');
 
-  const stopCamera = () => {
+  const stopCameraStream = () => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+  };
+
+  const stopCamera = () => {
+    stopCameraStream();
     setCameraActive(false);
   };
 
   useEffect(() => {
     if (!open) {
-      stopCamera();
+      stopCameraStream();
     }
     return () => {
-      stopCamera();
+      stopCameraStream();
     };
   }, [open]);
 

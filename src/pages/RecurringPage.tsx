@@ -388,9 +388,10 @@ export function RecurringPage() {
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     aria-invalid={submitted && !title.trim() ? 'true' : 'false'}
+                    aria-describedby={submitted && !title.trim() ? 'rec-title-err' : undefined}
                   />
                 </div>
-                <div className="error-msg">
+                <div id="rec-title-err" className="error-msg">
                   <WarningCircle size={14} weight="fill" aria-hidden="true" />
                   <span>Nama jadwal wajib diisi.</span>
                 </div>
@@ -407,8 +408,11 @@ export function RecurringPage() {
                   value={amount}
                   onChange={setAmount}
                   aria-invalid={submitted && (typeof amount !== 'number' || amount <= 0) ? 'true' : 'false'}
+                  aria-describedby={
+                    submitted && (typeof amount !== 'number' || amount <= 0) ? 'rec-amount-err' : undefined
+                  }
                 />
-                <div className="error-msg">
+                <div id="rec-amount-err" className="error-msg">
                   <WarningCircle size={14} weight="fill" aria-hidden="true" />
                   <span>Nominal harus lebih dari 0.</span>
                 </div>

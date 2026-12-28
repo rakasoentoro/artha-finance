@@ -148,7 +148,11 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
   const handleRegenerateCode = async () => {
     setRegenBusy(true);
     try {
-      const res = await fetch('/api/family/regenerate-code', { method: 'POST' });
+      const res = await fetch('/api/family/regenerate-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
       const data = (await res.json().catch(() => ({}))) as { error?: string; inviteCode?: string };
       if (!res.ok) {
         pushToast({
@@ -222,7 +226,11 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
     setConfirmDisconnectOpen(false);
     setConnectBusy(true);
     try {
-      const res = await fetch('/api/family/disconnect', { method: 'POST' });
+      const res = await fetch('/api/family/disconnect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         pushToast({
@@ -583,15 +591,17 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
                   <Copy size={14} weight="bold" aria-hidden="true" />
                   Salin Kode
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={regenBusy}
-                  onClick={() => void handleRegenerateCode()}
-                >
-                  <ArrowsClockwise size={14} weight="bold" aria-hidden="true" />
-                  {regenBusy ? 'Memperbarui...' : 'Buat Ulang'}
-                </button>
+                {cloudSession.user.role === 'owner' && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={regenBusy}
+                    onClick={() => void handleRegenerateCode()}
+                  >
+                    <ArrowsClockwise size={14} weight="bold" aria-hidden="true" />
+                    {regenBusy ? 'Memperbarui...' : 'Buat Ulang'}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -851,8 +861,9 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
                 value={memName}
                 onChange={(e) => setMemName(e.target.value)}
                 aria-invalid={memSubmitted && !memName.trim() ? 'true' : 'false'}
+                aria-describedby={memSubmitted && !memName.trim() ? 'mem-name-err' : undefined}
               />
-              <div className="error-msg">
+              <div id="mem-name-err" className="error-msg">
                 <WarningCircle size={14} weight="fill" aria-hidden="true" />
                 <span>Nama anggota wajib diisi.</span>
               </div>

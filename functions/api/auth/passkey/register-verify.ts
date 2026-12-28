@@ -2,6 +2,7 @@ import { verifyRegistrationResponse } from '@simplewebauthn/server';
 import type { RegistrationResponseJSON } from '@simplewebauthn/server';
 import {
   bytesToBase64Url,
+  enforceSameOriginMutation,
   ensureAuthTables,
   getRpConfig,
   jsonResponse,
@@ -13,6 +14,7 @@ interface ChallengeRow {
   challenge: string;
   member_id: string;
   member_name: string;
+  session_user_id: string | null;
   expected_uv: string;
   expires_at: number;
 }
@@ -28,11 +30,14 @@ function guessDeviceName(ua: string | null): string {
 }
 
 export const onRequestPost = async (context: PagesContext): Promise<Response> => {
+  const csrfErr = enforceSameOriginMutation(context.request);
+  if (csrfErr) return csrfErr;
+
   const db = context.env?.DB;
   if (!db) return jsonResponse({ error: 'Database belum terhubung.' }, 503);
 
-  const sessionRes = await verifySession(context.request, db);
-  if (!sessionRes.valid) {
+  const sessionRes = await verifySession(context.request, db, context.env);
+  if (!sessionRes.valid || !sessionRes.session.memberId) {
     return jsonResponse({ error: 'Sesi tidak valid.' }, 401);
   }
 
@@ -44,12 +49,14 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       deviceName?: string;
     };
 
-    if (!body?.credential || !body?.challenge) {
+    if (!body?.credential || typeof body.challenge !== 'string' || !body.challenge) {
       return jsonResponse({ error: 'Data pendaftaran passkey tidak lengkap.' }, 400);
     }
 
     const challengeRow = await db
-      .prepare("SELECT challenge, member_id, member_name, expected_uv, expires_at FROM auth_challenges WHERE challenge = ? AND type = 'register'")
+      .prepare(
+        "SELECT challenge, member_id, member_name, session_user_id, expected_uv, expires_at FROM auth_challenges WHERE challenge = ? AND type = 'register'"
+      )
       .bind(body.challenge)
       .first<ChallengeRow>();
 
@@ -60,7 +67,16 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
     // Consume challenge immediately to prevent replay
     await db.prepare('DELETE FROM auth_challenges WHERE challenge = ?').bind(body.challenge).run();
 
-    const { rpID, expectedOrigin } = getRpConfig(context.request);
+    // Verify challenge belongs to the same authenticated user/member who initiated it
+    const sessionOwnerKey = sessionRes.session.userId ?? sessionRes.session.memberId;
+    if (
+      challengeRow.member_id !== sessionRes.session.memberId ||
+      (challengeRow.session_user_id && challengeRow.session_user_id !== sessionOwnerKey)
+    ) {
+      return jsonResponse({ error: 'Sesi pendaftaran passkey tidak cocok dengan akun aktif.' }, 403);
+    }
+
+    const { rpID, expectedOrigin } = getRpConfig(context.request, context.env);
 
     const verification = await verifyRegistrationResponse({
       response: body.credential,
@@ -68,7 +84,6 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       expectedOrigin,
       expectedRPID: rpID,
       requireUserPresence: true,
-      // Matches userVerification: 'preferred' per Modern Web Guidance
       requireUserVerification: challengeRow.expected_uv === 'required',
     });
 
@@ -81,9 +96,10 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
 
     const publicKeyBase64Url = bytesToBase64Url(credential.publicKey);
     const transportsJson = JSON.stringify(credential.transports ?? []);
+    const customLabel = typeof body.deviceName === 'string' ? body.deviceName.trim().slice(0, 64) : '';
     const deviceLabel =
-      (body.deviceName && body.deviceName.trim()) ||
-      `${guessDeviceName(context.request.headers.get('User-Agent'))} (${challengeRow.member_name})`;
+      customLabel ||
+      `${guessDeviceName(context.request.headers.get('User-Agent'))} (${challengeRow.member_name})`.slice(0, 64);
     const now = Date.now();
 
     await db
@@ -123,9 +139,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       },
     });
   } catch (err) {
-    return jsonResponse(
-      { error: err instanceof Error ? err.message : 'Gagal memverifikasi passkey.' },
-      400
-    );
+    console.error('[passkey/register-verify] error:', err);
+    return jsonResponse({ error: 'Gagal memverifikasi pendaftaran passkey.' }, 400);
   }
 };

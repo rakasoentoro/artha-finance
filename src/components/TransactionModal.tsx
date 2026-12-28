@@ -206,6 +206,7 @@ function TransactionFormBody({
             value={amount}
             onChange={setAmount}
             aria-invalid={amountInvalid ? 'true' : 'false'}
+            aria-describedby={amountInvalid ? 'tx-amount-err' : undefined}
           />
           <div id="tx-amount-err" className="error-msg">
             <WarningCircle size={15} weight="fill" aria-hidden="true" />
@@ -243,8 +244,9 @@ function TransactionFormBody({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               aria-invalid={descInvalid ? 'true' : 'false'}
+              aria-describedby={descInvalid ? 'tx-desc-err' : undefined}
             />
-            <div className="error-msg">
+            <div id="tx-desc-err" className="error-msg">
               <WarningCircle size={15} weight="fill" aria-hidden="true" />
               <span>Deskripsi transaksi wajib diisi.</span>
             </div>
@@ -295,6 +297,7 @@ function TransactionFormBody({
                 value={toAccountId}
                 onChange={(e) => setToAccountId(e.target.value)}
                 aria-invalid={transferInvalid ? 'true' : 'false'}
+                aria-describedby={transferInvalid ? 'tx-transfer-err' : undefined}
               >
                 {state.accounts.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -302,7 +305,7 @@ function TransactionFormBody({
                   </option>
                 ))}
               </select>
-              <div className="error-msg">
+              <div id="tx-transfer-err" className="error-msg">
                 <WarningCircle size={15} weight="fill" aria-hidden="true" />
                 <span>Rekening tujuan harus berbeda dari asal.</span>
               </div>

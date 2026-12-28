@@ -146,7 +146,7 @@ export function OverviewPage({
         <button
           type="button"
           className="btn btn-secondary btn-sm"
-          onClick={() => onNavigate('settings')}
+          onClick={() => onNavigate('profile')}
           style={{ borderRadius: 999, flexShrink: 0 }}
         >
           Profil

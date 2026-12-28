@@ -14,12 +14,12 @@ import { useFinance } from '../context/FinanceContext';
 import type { Transaction, TransactionType } from '../types/finance';
 import {
   downloadFile,
-  exportTransactionsToCSV,
   formatCurrency,
   formatDateID,
   getMonthKey,
   getTodayYMD,
 } from '../utils/format';
+import { exportTransactionsToSpreadsheetCSV } from '../utils/spreadsheet';
 import { CategoryIcon } from '../components/IconResolver';
 import { BrandLogo } from '../components/BrandLogo';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -133,7 +133,7 @@ export function TransactionsPage({
   };
 
   const handleExportCSV = () => {
-    const csv = exportTransactionsToCSV(state, filtered);
+    const csv = exportTransactionsToSpreadsheetCSV(state, filtered);
     downloadFile(csv, `artha-keluarga-transaksi-${getTodayYMD()}.csv`, 'text/csv;charset=utf-8;');
     pushToast({
       title: 'CSV berhasil diunduh',

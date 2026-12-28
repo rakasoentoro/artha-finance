@@ -1,13 +1,22 @@
-import { ensureAuthTables, jsonResponse, verifySession, type PagesContext } from '../../lib/auth';
+import {
+  enforceSameOriginMutation,
+  ensureAuthTables,
+  jsonResponse,
+  verifySession,
+  type PagesContext,
+} from '../../lib/auth';
 
 const MAX_AVATAR_BYTES = 220_000;
-const ALLOWED_PREFIX = /^data:image\/(webp|jpeg|png);base64,/;
+const ALLOWED_PREFIX = /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/;
 
 export const onRequestPost = async (context: PagesContext): Promise<Response> => {
+  const csrfErr = enforceSameOriginMutation(context.request);
+  if (csrfErr) return csrfErr;
+
   const db = context.env?.DB;
   if (!db) return jsonResponse({ error: 'Database belum terhubung.' }, 503);
 
-  const sessionRes = await verifySession(context.request, db);
+  const sessionRes = await verifySession(context.request, db, context.env);
   if (!sessionRes.valid || !sessionRes.session.userId) {
     return jsonResponse({ error: 'Sesi akun email tidak valid.' }, 401);
   }
@@ -18,16 +27,16 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
     const raw = body?.avatarUrl;
 
     if (raw !== null && raw !== undefined) {
-      if (typeof raw !== 'string' || !ALLOWED_PREFIX.test(raw)) {
-        return jsonResponse(
-          { error: 'Format foto tidak didukung. Gunakan gambar JPG, PNG, atau WebP.' },
-          400
-        );
-      }
-      if (raw.length > MAX_AVATAR_BYTES) {
+      if (typeof raw !== 'string' || raw.length > MAX_AVATAR_BYTES) {
         return jsonResponse(
           { error: 'Ukuran foto terlalu besar setelah kompresi. Gunakan foto yang lebih kecil.' },
           413
+        );
+      }
+      if (!ALLOWED_PREFIX.test(raw)) {
+        return jsonResponse(
+          { error: 'Format foto tidak didukung. Gunakan gambar JPG, PNG, atau WebP.' },
+          400
         );
       }
     }
@@ -40,9 +49,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
 
     return jsonResponse({ ok: true, avatarUrl: finalAvatar });
   } catch (err) {
-    return jsonResponse(
-      { error: err instanceof Error ? err.message : 'Gagal menyimpan foto profil.' },
-      500
-    );
+    console.error('[profile/avatar] error:', err);
+    return jsonResponse({ error: 'Gagal menyimpan foto profil.' }, 500);
   }
 };

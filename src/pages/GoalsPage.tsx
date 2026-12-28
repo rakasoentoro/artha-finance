@@ -41,6 +41,7 @@ export function GoalsPage() {
   // Contribute form state
   const [depositAmount, setDepositAmount] = useState<number | ''>('');
   const [depositAccountId, setDepositAccountId] = useState('');
+  const [depositToAccountId, setDepositToAccountId] = useState('');
   const [depositSubmitted, setDepositSubmitted] = useState(false);
 
   const summary = useMemo(() => {
@@ -81,9 +82,16 @@ export function GoalsPage() {
   };
 
   const openContribute = (g: SavingsGoal) => {
+    const defaultSource =
+      state.accounts.find((a) => a.type === 'bank' || a.type === 'cash' || a.type === 'ewallet')?.id ??
+      state.accounts[0]?.id ??
+      '';
+    const defaultDest =
+      state.accounts.find((a) => a.type === 'investment' && a.id !== defaultSource)?.id ?? '';
     setContributeGoal(g);
     setDepositAmount(1000000);
-    setDepositAccountId(state.accounts[0]?.id ?? '');
+    setDepositAccountId(defaultSource);
+    setDepositToAccountId(defaultDest);
     setDepositSubmitted(false);
   };
 
@@ -114,9 +122,15 @@ export function GoalsPage() {
     setDepositSubmitted(true);
     const amt = typeof depositAmount === 'number' ? depositAmount : 0;
     if (!contributeGoal || !Number.isFinite(amt) || amt <= 0 || !depositAccountId) return;
-    contributeToGoal(contributeGoal.id, amt, depositAccountId);
+    const finalDest =
+      depositToAccountId && depositToAccountId !== depositAccountId ? depositToAccountId : undefined;
+    contributeToGoal(contributeGoal.id, amt, depositAccountId, finalDest);
     setContributeGoal(null);
   };
+
+  const nameInvalid = submitted && !name.trim();
+  const targetInvalid = submitted && (!targetAmount || Number(targetAmount) <= 0);
+  const depositAmountInvalid = depositSubmitted && (!depositAmount || Number(depositAmount) <= 0);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
@@ -352,9 +366,10 @@ export function GoalsPage() {
                 placeholder="Contoh: Dana Darurat, Liburan, Pendidikan"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                aria-invalid={submitted && !name.trim() ? 'true' : 'false'}
+                aria-invalid={nameInvalid ? 'true' : 'false'}
+                aria-describedby={nameInvalid ? 'goal-name-err' : undefined}
               />
-              <div className="error-msg">
+              <div id="goal-name-err" className="error-msg">
                 <WarningCircle size={14} weight="fill" aria-hidden="true" />
                 <span>Nama target wajib diisi.</span>
               </div>
@@ -371,9 +386,10 @@ export function GoalsPage() {
                   required
                   value={targetAmount}
                   onChange={setTargetAmount}
-                  aria-invalid={submitted && (!targetAmount || Number(targetAmount) <= 0) ? 'true' : 'false'}
+                  aria-invalid={targetInvalid ? 'true' : 'false'}
+                  aria-describedby={targetInvalid ? 'goal-target-err' : undefined}
                 />
-                <div className="error-msg">
+                <div id="goal-target-err" className="error-msg">
                   <WarningCircle size={14} weight="fill" aria-hidden="true" />
                   <span>Target harus lebih besar dari 0.</span>
                 </div>
@@ -477,7 +493,9 @@ export function GoalsPage() {
         <form onSubmit={handleDeposit} noValidate>
           <div className="dialog-body form-grid">
             <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-              Setoran akan tercatat otomatis sebagai transaksi alokasi dan mengurangi saldo dompet sumber.
+              {depositToAccountId && depositToAccountId !== depositAccountId
+                ? 'Setoran akan tercatat sebagai transfer antar dompet ke rekening tabungan/investasi tujuan sehingga Kekayaan Bersih keluarga tetap utuh.'
+                : 'Setoran akan tercatat sebagai alokasi target dan mengurangi saldo tersedia di dompet sumber.'}
             </p>
             <div className="field">
               <label htmlFor="dep-amount" className="field-label">
@@ -489,9 +507,10 @@ export function GoalsPage() {
                 required
                 value={depositAmount}
                 onChange={setDepositAmount}
-                aria-invalid={depositSubmitted && (!depositAmount || Number(depositAmount) <= 0) ? 'true' : 'false'}
+                aria-invalid={depositAmountInvalid ? 'true' : 'false'}
+                aria-describedby={depositAmountInvalid ? 'dep-amount-err' : undefined}
               />
-              <div className="error-msg">
+              <div id="dep-amount-err" className="error-msg">
                 <WarningCircle size={14} weight="fill" aria-hidden="true" />
                 <span>Masukkan nominal setoran lebih dari 0.</span>
               </div>
@@ -499,19 +518,46 @@ export function GoalsPage() {
 
             <div className="field">
               <label htmlFor="dep-acc" className="field-label">
-                Ambil dari Dompet
+                Ambil dari Dompet Sumber
               </label>
               <select
                 id="dep-acc"
                 className="select"
                 value={depositAccountId}
-                onChange={(e) => setDepositAccountId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setDepositAccountId(nextId);
+                  if (depositToAccountId === nextId) {
+                    setDepositToAccountId('');
+                  }
+                }}
               >
                 {state.accounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
                   </option>
                 ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor="dep-to-acc" className="field-label">
+                Simpan ke Dompet Tujuan <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(opsional)</span>
+              </label>
+              <select
+                id="dep-to-acc"
+                className="select"
+                value={depositToAccountId}
+                onChange={(e) => setDepositToAccountId(e.target.value)}
+              >
+                <option value="">Alokasi Langsung (Tanpa Pindah Dompet)</option>
+                {state.accounts
+                  .filter((a) => a.id !== depositAccountId && a.type !== 'credit')
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      Transfer ke {a.name}
+                    </option>
+                  ))}
               </select>
             </div>
           </div>

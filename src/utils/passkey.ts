@@ -39,8 +39,8 @@ export async function detectPasskeySupport(): Promise<{
 }
 
 export async function registerDevicePasskey(params: {
-  memberId: string;
-  memberName: string;
+  memberId?: string;
+  memberName?: string;
   deviceName?: string;
   promotion?: boolean;
 }): Promise<{ ok: true } | { ok: false; cancelled?: boolean; error: string }> {
@@ -53,8 +53,6 @@ export async function registerDevicePasskey(params: {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      memberId: params.memberId,
-      memberName: params.memberName,
       promotion: Boolean(params.promotion),
     }),
   });
@@ -134,6 +132,7 @@ export async function loginWithPasskey(): Promise<
   const optRes = await fetch('/api/auth/passkey/login-options', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    body: '{}',
   });
 
   if (!optRes.ok) {

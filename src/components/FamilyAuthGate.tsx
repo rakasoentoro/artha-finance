@@ -21,7 +21,15 @@ interface FamilyAuthGateProps {
   hasUsers: boolean;
   hasPasskeys: boolean;
   googleClientId: string | null;
+  offlineLocked?: boolean;
   onAuthenticated: () => Promise<void>;
+}
+
+interface PendingGoogleLink {
+  credential?: string;
+  firebaseIdToken?: string;
+  email?: string;
+  canClaimUnverified?: boolean;
 }
 
 type AuthMode = 'login' | 'register' | 'pin';
@@ -73,6 +81,7 @@ export function FamilyAuthGate({
   hasUsers,
   hasPasskeys,
   googleClientId,
+  offlineLocked = false,
   onAuthenticated,
 }: FamilyAuthGateProps) {
   const remembered = useMemo(() => getRememberedUser(), []);
@@ -91,6 +100,10 @@ export function FamilyAuthGate({
   const [pinEmail, setPinEmail] = useState(() => remembered?.email ?? '');
   const [pin, setPin] = useState('');
 
+  // Anti-takeover Google linking state when an email+password account already exists
+  const [pendingGoogleLink, setPendingGoogleLink] = useState<PendingGoogleLink | null>(null);
+  const [linkPassword, setLinkPassword] = useState('');
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [googleHint, setGoogleHint] = useState<string | null>(null);
@@ -98,6 +111,53 @@ export function FamilyAuthGate({
   const [googleReady, setGoogleReady] = useState(false);
 
   const googleBtnRef = useRef<HTMLDivElement>(null);
+
+  const submitGoogleToken = React.useCallback(
+    async (
+      tokens: { credential?: string; firebaseIdToken?: string },
+      extra?: { linkPassword?: string; claimUnverifiedEmail?: boolean }
+    ) => {
+      setBusy(true);
+      setError(null);
+      try {
+        const r = await fetch('/api/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...tokens,
+            inviteCode: showInviteInput && inviteCode.trim() ? inviteCode.trim() : undefined,
+            linkPassword: extra?.linkPassword,
+            claimUnverifiedEmail: extra?.claimUnverifiedEmail,
+          }),
+        });
+        const data = (await r.json().catch(() => ({}))) as {
+          error?: string;
+          requiresPasswordLink?: boolean;
+          canClaimUnverified?: boolean;
+          email?: string;
+        };
+        if (!r.ok) {
+          if (data.requiresPasswordLink) {
+            setPendingGoogleLink({
+              ...tokens,
+              email: data.email,
+              canClaimUnverified: Boolean(data.canClaimUnverified),
+            });
+          }
+          setError(data.error ?? 'Gagal masuk dengan Google.');
+          return;
+        }
+        setPendingGoogleLink(null);
+        setLinkPassword('');
+        await onAuthenticated();
+      } catch {
+        setError('Gagal terhubung ke server saat masuk dengan Google.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [inviteCode, onAuthenticated, showInviteInput]
+  );
 
   useEffect(() => {
     let active = true;
@@ -119,33 +179,12 @@ export function FamilyAuthGate({
       try {
         window.google.accounts.id.initialize({
           client_id: googleClientId,
-          callback: async (resp) => {
+          callback: (resp) => {
             if (!resp.credential) return;
-            setBusy(true);
-            setError(null);
-            try {
-              const r = await fetch('/api/auth/google', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  credential: resp.credential,
-                  inviteCode: showInviteInput && inviteCode.trim() ? inviteCode.trim() : undefined,
-                }),
-              });
-              const data = (await r.json().catch(() => ({}))) as { error?: string };
-              if (!r.ok) {
-                setError(data.error ?? 'Gagal masuk dengan Google.');
-                return;
-              }
-              await onAuthenticated();
-            } catch {
-              setError('Gagal terhubung ke server saat masuk dengan Google.');
-            } finally {
-              setBusy(false);
-            }
+            void submitGoogleToken({ credential: resp.credential });
           },
         });
-        googleBtnRef.current.innerHTML = '';
+        googleBtnRef.current.replaceChildren();
         window.google.accounts.id.renderButton(googleBtnRef.current, {
           theme: 'filled_black',
           size: 'large',
@@ -177,7 +216,7 @@ export function FamilyAuthGate({
     return () => {
       cancelled = true;
     };
-  }, [googleClientId, mode, showInviteInput, inviteCode, onAuthenticated]);
+  }, [googleClientId, mode, submitGoogleToken]);
 
   const pwChecks = useMemo(
     () => [
@@ -200,6 +239,7 @@ export function FamilyAuthGate({
     setMode(next);
     setError(null);
     setGoogleHint(null);
+    setPendingGoogleLink(null);
   };
 
   // Complete pending Firebase Google redirect sign-in if mobile browser used redirect fallback
@@ -207,33 +247,12 @@ export function FamilyAuthGate({
     let active = true;
     void completeFirebaseGoogleRedirect().then(async (idToken) => {
       if (!active || !idToken) return;
-      setBusy(true);
-      setError(null);
-      try {
-        const r = await fetch('/api/auth/google', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            firebaseIdToken: idToken,
-            inviteCode: showInviteInput && inviteCode.trim() ? inviteCode.trim() : undefined,
-          }),
-        });
-        const data = (await r.json().catch(() => ({}))) as { error?: string };
-        if (!r.ok) {
-          if (active) setError(data.error ?? 'Gagal masuk dengan Google.');
-          return;
-        }
-        await onAuthenticated();
-      } catch {
-        if (active) setError('Gagal terhubung ke server saat masuk dengan Google.');
-      } finally {
-        if (active) setBusy(false);
-      }
+      await submitGoogleToken({ firebaseIdToken: idToken });
     });
     return () => {
       active = false;
     };
-  }, [inviteCode, onAuthenticated, showInviteInput]);
+  }, [submitGoogleToken]);
 
   const handleGoogleFallbackClick = async () => {
     setError(null);
@@ -249,26 +268,12 @@ export function FamilyAuthGate({
             setError(fbRes.error);
           }
         }
+        setBusy(false);
         return;
       }
-
-      const r = await fetch('/api/auth/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          firebaseIdToken: fbRes.idToken,
-          inviteCode: showInviteInput && inviteCode.trim() ? inviteCode.trim() : undefined,
-        }),
-      });
-      const data = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) {
-        setError(data.error ?? 'Gagal masuk dengan Google.');
-        return;
-      }
-      await onAuthenticated();
+      await submitGoogleToken({ firebaseIdToken: fbRes.idToken });
     } catch {
       setError('Gagal terhubung ke server saat masuk dengan Google.');
-    } finally {
       setBusy(false);
     }
   };
@@ -495,6 +500,86 @@ export function FamilyAuthGate({
         </div>
 
         <div className="auth-body-inner">
+          {offlineLocked && (
+            <div role="alert" className="auth-error-alert" style={{ flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                <WarningCircle size={16} weight="fill" style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+                <span>
+                  Perangkat sedang offline setelah sesi berakhir. Sambungkan kembali ke internet untuk memverifikasi identitas Anda.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="auth-google-btn"
+                style={{ minHeight: 36, fontSize: '0.78rem' }}
+                onClick={() => void onAuthenticated()}
+              >
+                Coba Hubungkan Ulang
+              </button>
+            </div>
+          )}
+
+          {pendingGoogleLink && (
+            <div className="pw-rules-box" style={{ gap: 10 }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#F2F5F6' }}>
+                Konfirmasi Penautan Akun Google
+              </div>
+              <p style={{ fontSize: '0.75rem', color: '#C7D7DC', lineHeight: 1.45 }}>
+                Masukkan kata sandi akun <strong>{pendingGoogleLink.email ?? 'Anda'}</strong> untuk menautkan Google ke pembukuan yang sudah ada.
+              </p>
+              <input
+                type="password"
+                className="input"
+                placeholder="Kata sandi akun saat ini"
+                value={linkPassword}
+                onChange={(e) => setLinkPassword(e.target.value)}
+                disabled={busy}
+                aria-label="Kata sandi untuk konfirmasi tautan Google"
+              />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <button
+                  type="button"
+                  className="auth-pill-cta"
+                  style={{ minHeight: 42, fontSize: '0.84rem' }}
+                  disabled={busy || !linkPassword}
+                  onClick={() =>
+                    void submitGoogleToken(
+                      {
+                        credential: pendingGoogleLink.credential,
+                        firebaseIdToken: pendingGoogleLink.firebaseIdToken,
+                      },
+                      { linkPassword }
+                    )
+                  }
+                >
+                  <span>Tautkan & Masuk</span>
+                  <span className="auth-pill-cta-arrow" aria-hidden="true">
+                    <ArrowRight size={15} weight="bold" />
+                  </span>
+                </button>
+                {pendingGoogleLink.canClaimUnverified && (
+                  <button
+                    type="button"
+                    className="auth-google-btn"
+                    style={{ minHeight: 36, fontSize: '0.75rem' }}
+                    disabled={busy}
+                    onClick={() =>
+                      void submitGoogleToken(
+                        {
+                          credential: pendingGoogleLink.credential,
+                          firebaseIdToken: pendingGoogleLink.firebaseIdToken,
+                        },
+                        { claimUnverifiedEmail: true }
+                      )
+                    }
+                  >
+                    Saya belum pernah mendaftar — Klaim email Google saya
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* LOGIN FORM */}
           {mode === 'login' && (
             <form onSubmit={(e) => void handleEmailLogin(e)} className="form-grid" style={{ gap: 12 }} noValidate>

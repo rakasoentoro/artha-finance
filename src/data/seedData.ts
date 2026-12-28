@@ -5,14 +5,14 @@ export const DEFAULT_MEMBERS: FamilyMember[] = [
     id: 'mem-raka',
     name: 'Raka',
     roleLabel: 'Ayah',
-    email: 'rakasoentoro@gmail.com',
+    email: 'raka@contoh.id',
     color: '#2563EB',
   },
   {
     id: 'mem-dina',
     name: 'Dina',
     roleLabel: 'Ibu',
-    email: 'sweetylatte91@gmail.com',
+    email: 'dina@contoh.id',
     color: '#0D9488',
   },
   {
@@ -222,6 +222,16 @@ function generateSeedTransactions(): Transaction[] {
       merchant: 'Apotek & Gym',
       categoryId: 'cat-health',
       accountId: 'acc-jago',
+      memberId: 'mem-dina',
+    });
+    push({
+      type: 'transfer',
+      amount: p.shopping + p.lifestyle,
+      date: monthDay(p.m, 27),
+      description: 'Pelunasan Tagihan Kartu Kredit Mandiri',
+      categoryId: 'cat-utilities',
+      accountId: 'acc-jago',
+      toAccountId: 'acc-cc',
       memberId: 'mem-dina',
     });
     push({
@@ -474,7 +484,7 @@ export function createSeedState(): FinanceState {
         institution: 'Bank Jago',
         type: 'bank',
         ownerMemberId: 'mem-dina',
-        initialBalance: 9400000,
+        initialBalance: 18000000,
         lastFour: '9034',
         color: '#0D9488',
         includeInNetWorth: true,
@@ -517,7 +527,7 @@ export function createSeedState(): FinanceState {
         institution: 'Bank Mandiri',
         type: 'credit',
         ownerMemberId: 'mem-dina',
-        initialBalance: 12450000,
+        initialBalance: 0,
         creditLimit: 25000000,
         lastFour: '7741',
         color: '#D97706',

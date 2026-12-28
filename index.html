@@ -10,14 +10,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Artha" />
-    <script>
-      try {
-        var saved = localStorage.getItem('artha-color-scheme');
-        if (saved === 'light' || saved === 'dark') {
-          document.querySelector('meta[name="color-scheme"]').content = saved;
-        }
-      } catch (e) {}
-    </script>
+    <script src="/theme-init.js"></script>
     <title>Artha — Aplikasi Keuangan Pribadi Modern & Minimalis</title>
     <meta
       name="description"

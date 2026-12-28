@@ -216,11 +216,32 @@ export function CashflowChart({ data, currency, privacyMode }: CashflowChartProp
             key={p.monthKey}
             tabIndex={0}
             role="button"
+            className="chart-hit-point"
             aria-label={`${p.label}: ${formatCurrency(p.val, currency, privacyMode)}`}
+            aria-pressed={safeIdx === i}
             onMouseEnter={() => setActiveIdx(i)}
             onClick={() => setActiveIdx(i)}
             onFocus={() => setActiveIdx(i)}
-            style={{ cursor: 'pointer', outline: 'none' }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                setActiveIdx(i);
+              } else if (e.key === ' ') {
+                e.preventDefault();
+              } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setActiveIdx(Math.max(0, i - 1));
+              } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setActiveIdx(Math.min(pts.length - 1, i + 1));
+              }
+            }}
+            onKeyUp={(e) => {
+              if (e.key === ' ') {
+                e.preventDefault();
+                setActiveIdx(i);
+              }
+            }}
           >
             <rect
               x={p.x - stepX / 2}
@@ -228,6 +249,7 @@ export function CashflowChart({ data, currency, privacyMode }: CashflowChartProp
               width={stepX}
               height={chartH + 24}
               fill="transparent"
+              rx="6"
             />
             <text
               x={p.x}

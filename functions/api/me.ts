@@ -46,7 +46,7 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
       .first<{ total: number }>();
     const hasUsers = (userCountRow?.total ?? 0) > 0;
 
-    const sessionRes = await verifySession(context.request, db);
+    const sessionRes = await verifySession(context.request, db, context.env);
     if (!sessionRes.valid) {
       return jsonResponse({
         cloudSyncAvailable: true,
@@ -113,35 +113,55 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
     );
     const connectedAccounts = await getFamilyConnectedAccounts(db, activeFamilyId);
 
-    const familyMemberIds = new Set(connectedAccounts.map((a) => a.memberId));
-    familyMemberIds.add(activeMemberId);
+    // Strictly scope passkey query at the SQL level to ONLY members of the caller's family (or own memberId)
+    const allowedMemberIds = Array.from(
+      new Set([
+        ...(userInfo ? connectedAccounts.map((a) => a.memberId) : []),
+        ...(activeMemberId ? [activeMemberId] : []),
+      ])
+    );
 
-    const keysRes = await db
-      .prepare(
-        `SELECT id, member_id, member_name, device_name, credential_device_type, credential_backed_up, registered_at, last_used_at
-         FROM passkey_credentials ORDER BY registered_at DESC`
-      )
-      .bind()
-      .all<
-        Pick<
-          PasskeyRow,
-          | 'id'
-          | 'member_id'
-          | 'member_name'
-          | 'device_name'
-          | 'credential_device_type'
-          | 'credential_backed_up'
-          | 'registered_at'
-          | 'last_used_at'
-        >
-      >();
+    let scopedKeyRows: Array<
+      Pick<
+        PasskeyRow,
+        | 'id'
+        | 'member_id'
+        | 'member_name'
+        | 'device_name'
+        | 'credential_device_type'
+        | 'credential_backed_up'
+        | 'registered_at'
+        | 'last_used_at'
+      >
+    > = [];
 
-    const allKeys = keysRes.results ?? [];
-    const filteredKeys = userInfo
-      ? allKeys.filter((row) => familyMemberIds.has(row.member_id))
-      : allKeys;
+    if (allowedMemberIds.length > 0) {
+      const placeholders = allowedMemberIds.map(() => '?').join(', ');
+      const keysRes = await db
+        .prepare(
+          `SELECT id, member_id, member_name, device_name, credential_device_type, credential_backed_up, registered_at, last_used_at
+           FROM passkey_credentials
+           WHERE member_id IN (${placeholders})
+           ORDER BY registered_at DESC`
+        )
+        .bind(...allowedMemberIds)
+        .all<
+          Pick<
+            PasskeyRow,
+            | 'id'
+            | 'member_id'
+            | 'member_name'
+            | 'device_name'
+            | 'credential_device_type'
+            | 'credential_backed_up'
+            | 'registered_at'
+            | 'last_used_at'
+          >
+        >();
+      scopedKeyRows = keysRes.results ?? [];
+    }
 
-    const passkeys = filteredKeys.map((row) => ({
+    const passkeys = scopedKeyRows.map((row) => ({
       id: row.id,
       memberId: row.member_id,
       memberName: row.member_name,
@@ -172,9 +192,7 @@ export const onRequestGet = async (context: PagesContext): Promise<Response> => 
       passkeys,
     });
   } catch (err) {
-    return jsonResponse(
-      { error: err instanceof Error ? err.message : 'Gagal memeriksa sesi' },
-      500
-    );
+    console.error('[api/me] error:', err);
+    return jsonResponse({ error: 'Gagal memeriksa sesi.' }, 500);
   }
 };

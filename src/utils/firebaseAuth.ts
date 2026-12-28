@@ -5,6 +5,7 @@ import {
   getRedirectResult,
   signInWithPopup,
   signInWithRedirect,
+  signOut,
   type Auth,
 } from 'firebase/auth';
 
@@ -35,6 +36,16 @@ export async function completeFirebaseGoogleRedirect(): Promise<string | null> {
     return await result.user.getIdToken();
   } catch {
     return null;
+  }
+}
+
+export async function signOutFirebaseAuth(): Promise<void> {
+  try {
+    if (cachedAuth || getApps().length > 0) {
+      await signOut(getFirebaseAuth());
+    }
+  } catch {
+    // Ignore client sign-out errors
   }
 }
 

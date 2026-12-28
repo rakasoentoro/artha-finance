@@ -1,9 +1,12 @@
 import {
   DEFAULT_FAMILY_ID,
+  checkRateLimitByKey,
+  clearFailedAttemptsByKey,
   createSessionCookie,
   createUniqueFamily,
+  enforceSameOriginMutation,
   ensureAuthTables,
-  getOrCreateAuthConfig,
+  getClientIp,
   getOrCreateFamily,
   hashPassword,
   isValidEmail,
@@ -11,17 +14,35 @@ import {
   makeEntityId,
   normalizeEmail,
   normalizeInviteCode,
+  recordFailedAttemptByKey,
+  resolveSessionSecret,
   validateStrongPassword,
   type FamilyRow,
   type PagesContext,
 } from '../../lib/auth';
 
 export const onRequestPost = async (context: PagesContext): Promise<Response> => {
+  const csrfErr = enforceSameOriginMutation(context.request);
+  if (csrfErr) return csrfErr;
+
   const db = context.env?.DB;
   if (!db) return jsonResponse({ error: 'Database belum terhubung.' }, 503);
 
   try {
     await ensureAuthTables(db);
+    const ip = getClientIp(context.request);
+    const regRateKey = `register:ip:${ip}`;
+    const inviteRateKey = `invite:ip:${ip}`;
+
+    const regLimit = await checkRateLimitByKey(regRateKey, db);
+    if (!regLimit.allowed) {
+      const mins = Math.max(1, Math.ceil((regLimit.retryAfterSec ?? 60) / 60));
+      return jsonResponse(
+        { error: `Terlalu banyak pendaftaran akun dari jaringan ini. Coba lagi dalam ${mins} menit.` },
+        429
+      );
+    }
+
     const body = (await context.request.json()) as {
       name?: string;
       email?: string;
@@ -32,7 +53,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
 
     const name = typeof body?.name === 'string' ? body.name.trim() : '';
     if (name.length < 2 || name.length > 80) {
-      return jsonResponse({ error: 'Nama lengkap minimal 2 karakter.' }, 400);
+      return jsonResponse({ error: 'Nama lengkap minimal 2 hingga 80 karakter.' }, 400);
     }
 
     if (!isValidEmail(body?.email)) {
@@ -52,6 +73,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       .first<{ id: string }>();
 
     if (existingUser) {
+      await recordFailedAttemptByKey(regRateKey, db, { maxAttempts: 8 });
       return jsonResponse({ error: 'Email ini sudah terdaftar. Silakan masuk menggunakan email tersebut.' }, 409);
     }
 
@@ -60,17 +82,27 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
     let role: 'owner' | 'member' = 'owner';
 
     if (rawInvite) {
+      const inviteLimit = await checkRateLimitByKey(inviteRateKey, db);
+      if (!inviteLimit.allowed) {
+        return jsonResponse(
+          { error: 'Terlalu banyak percobaan kode sambung tidak valid. Coba lagi dalam 15 menit.' },
+          429
+        );
+      }
+
       const targetFamily = await db
         .prepare('SELECT id, name, invite_code, created_at, updated_at FROM families WHERE invite_code = ?')
         .bind(rawInvite)
         .first<FamilyRow>();
 
       if (!targetFamily) {
+        await recordFailedAttemptByKey(inviteRateKey, db, { maxAttempts: 5 });
         return jsonResponse(
           { error: 'Kode sambung keluarga tidak ditemukan. Periksa kembali kode dari pasangan Anda.' },
           404
         );
       }
+      await clearFailedAttemptsByKey(inviteRateKey, db);
       family = targetFamily;
       role = 'member';
     } else {
@@ -102,23 +134,25 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       }
     }
 
-    const { hash, salt } = await hashPassword(password);
+    await recordFailedAttemptByKey(regRateKey, db, { maxAttempts: 8 });
+
+    const { hash, salt } = await hashPassword(password, undefined, context.env?.AUTH_PEPPER);
     const now = new Date().toISOString();
     const userId = makeEntityId('usr');
     const memberId = makeEntityId('mem');
 
     await db
       .prepare(
-        `INSERT INTO users (id, email, name, password_hash, password_salt, pin_hash, pin_salt, avatar_url, google_sub, family_id, member_id, role, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?)`
+        `INSERT INTO users (id, email, name, password_hash, password_salt, pin_hash, pin_salt, avatar_url, google_sub, family_id, member_id, role, session_version, email_verified, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, 1, 0, ?, ?)`
       )
       .bind(userId, email, name, hash, salt, family.id, memberId, role, now, now)
       .run();
 
-    const config = await getOrCreateAuthConfig(db);
+    const secret = await resolveSessionSecret(db, context.env);
     const cookie = await createSessionCookie(
       context.request,
-      config.session_secret,
+      secret,
       memberId,
       name,
       {
@@ -126,6 +160,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
         email,
         familyId: family.id,
         role,
+        sessionVersion: 1,
       }
     );
 
@@ -139,9 +174,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       { 'Set-Cookie': cookie }
     );
   } catch (err) {
-    return jsonResponse(
-      { error: err instanceof Error ? err.message : 'Gagal membuat akun baru.' },
-      500
-    );
+    console.error('[auth/register] error:', err);
+    return jsonResponse({ error: 'Gagal membuat akun baru. Coba beberapa saat lagi.' }, 500);
   }
 };

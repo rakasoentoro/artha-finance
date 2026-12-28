@@ -257,6 +257,13 @@ function ArthaWorkspace() {
   const currentMeta = NAV_ITEMS.find((i) => i.id === activeNav) ?? NAV_ITEMS[0];
   const groups: ('Utama' | 'Perencanaan' | 'Sistem')[] = ['Utama', 'Perencanaan', 'Sistem'];
 
+  useEffect(() => {
+    document.title =
+      activeNav === 'overview'
+        ? 'Artha — Keuangan Pribadi & Keluarga'
+        : `${currentMeta.label} — Artha`;
+  }, [activeNav, currentMeta.label]);
+
   const renderSidebarNav = () => (
     <>
       <div className="brand-lockup">
@@ -393,6 +400,7 @@ function ArthaWorkspace() {
         hasUsers={cloudSession.hasUsers}
         hasPasskeys={cloudSession.hasPasskeys}
         googleClientId={cloudSession.googleClientId}
+        offlineLocked={Boolean(cloudSession.offlineLocked)}
         onAuthenticated={syncFromCloud}
       />
     );
@@ -433,6 +441,10 @@ function ArthaWorkspace() {
 
   return (
     <div className="app-shell">
+      <a href="#main-content" className="skip-link">
+        Lewati ke konten utama
+      </a>
+
       {/* Desktop Sidebar */}
       <aside className="sidebar" aria-label="Menu samping">
         {renderSidebarNav()}
@@ -539,7 +551,7 @@ function ArthaWorkspace() {
           </div>
         </header>
 
-        <main className="content-container">
+        <main id="main-content" tabIndex={-1} className="content-container">
           {showPasskeyBanner && (
             <div
               className="card"

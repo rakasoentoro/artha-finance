@@ -41,7 +41,7 @@ export function SettingsPage() {
     logoutCloudSession,
     updateSettings,
     addCategory,
-    addTransaction,
+    addTransactionsBulk,
     clearAllData,
     pushToast,
   } = useFinance();
@@ -56,6 +56,9 @@ export function SettingsPage() {
   const [passkeySupported, setPasskeySupported] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [disablePinModalOpen, setDisablePinModalOpen] = useState(false);
+  const [disablePinInput, setDisablePinInput] = useState('');
+  const [disablePinError, setDisablePinError] = useState<string | null>(null);
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [confirmNewPin, setConfirmNewPin] = useState('');
@@ -187,15 +190,31 @@ export function SettingsPage() {
     }
   };
 
-  const handleDisablePersonalPin = async () => {
+  const handleDisablePersonalPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDisablePinError(null);
+    if (disablePinInput.length !== 6) {
+      setDisablePinError('Masukkan PIN pribadi 6 digit saat ini untuk konfirmasi.');
+      return;
+    }
     setPinBusy(true);
     try {
-      const res = await fetch('/api/auth/setup-pin', { method: 'DELETE' });
-      if (!res.ok) throw new Error('Gagal menonaktifkan PIN');
+      const res = await fetch('/api/auth/setup-pin', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPin: disablePinInput }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setDisablePinError(data.error ?? 'Gagal menonaktifkan PIN.');
+        return;
+      }
+      setDisablePinModalOpen(false);
+      setDisablePinInput('');
       await syncFromCloud();
       pushToast({ title: 'PIN login pribadi dinonaktifkan', variant: 'info' });
     } catch {
-      pushToast({ title: 'Gagal menonaktifkan PIN', variant: 'error' });
+      setDisablePinError('Gagal menghubungi server.');
     } finally {
       setPinBusy(false);
     }
@@ -281,17 +300,15 @@ export function SettingsPage() {
         if (transactions.length === 0) {
           pushToast({
             title: 'Tidak ada data valid ditemukan',
-            description: 'Pastikan format kolom sesuai template spreadsheet Artha (.csv / .tsv).',
+            description: 'Pastikan format kolom & nominal (> 0) sesuai template spreadsheet Artha.',
             variant: 'error',
           });
           return;
         }
-        for (const tx of transactions) {
-          addTransaction(tx);
-        }
+        addTransactionsBulk(transactions);
         pushToast({
           title: `${transactions.length} transaksi diimpor dari spreadsheet`,
-          description: skipped > 0 ? `${skipped} baris kosong dilewati.` : 'Saldo dompet telah diperbarui.',
+          description: skipped > 0 ? `${skipped} baris dilewati.` : 'Saldo dompet telah diperbarui.',
           variant: 'success',
         });
       } catch {
@@ -448,7 +465,11 @@ export function SettingsPage() {
                   type="button"
                   className="btn btn-danger-ghost btn-sm"
                   disabled={pinBusy}
-                  onClick={() => void handleDisablePersonalPin()}
+                  onClick={() => {
+                    setDisablePinError(null);
+                    setDisablePinInput('');
+                    setDisablePinModalOpen(true);
+                  }}
                 >
                   Nonaktifkan PIN
                 </button>
@@ -633,8 +654,9 @@ export function SettingsPage() {
               value={catName}
               onChange={(e) => setCatName(e.target.value)}
               aria-invalid={catSubmitted && !catName.trim() ? 'true' : 'false'}
+              aria-describedby={catSubmitted && !catName.trim() ? 'new-cat-err' : undefined}
             />
-            <div className="error-msg">
+            <div id="new-cat-err" className="error-msg">
               <WarningCircle size={13} weight="fill" aria-hidden="true" />
               <span>Masukkan nama kategori.</span>
             </div>
@@ -897,6 +919,65 @@ export function SettingsPage() {
             </button>
             <button type="submit" className="btn btn-primary" disabled={pinBusy}>
               {pinBusy ? 'Menyimpan...' : 'Simpan PIN'}
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Disable Personal PIN Confirmation Modal (AF-04) */}
+      <ModalDialog
+        open={disablePinModalOpen}
+        onClose={() => setDisablePinModalOpen(false)}
+        title="Nonaktifkan PIN Login?"
+        size="sm"
+      >
+        <form onSubmit={(e) => void handleDisablePersonalPin(e)} noValidate>
+          <div className="dialog-body form-grid">
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              Masukkan PIN pribadi 6 digit Anda saat ini untuk mengonfirmasi penonaktifan PIN.
+            </p>
+            <div className="field">
+              <label htmlFor="pin-disable-curr" className="field-label">
+                PIN Saat Ini
+              </label>
+              <input
+                id="pin-disable-curr"
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                className="input mono-num"
+                style={{ letterSpacing: '0.35em', textAlign: 'center', fontWeight: 700 }}
+                placeholder="••••••"
+                value={disablePinInput}
+                onChange={(e) => setDisablePinInput(digitsOnly(e.target.value))}
+              />
+            </div>
+            {disablePinError && (
+              <div
+                role="alert"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 7,
+                  padding: '9px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--accent-rose-soft)',
+                  color: 'var(--accent-rose)',
+                  fontSize: '0.8rem',
+                }}
+              >
+                <WarningCircle size={15} weight="fill" aria-hidden="true" />
+                <span>{disablePinError}</span>
+              </div>
+            )}
+          </div>
+          <div className="dialog-footer">
+            <button type="button" className="btn btn-secondary" onClick={() => setDisablePinModalOpen(false)}>
+              Batal
+            </button>
+            <button type="submit" className="btn btn-danger" disabled={pinBusy || disablePinInput.length !== 6}>
+              {pinBusy ? 'Menonaktifkan...' : 'Nonaktifkan PIN'}
             </button>
           </div>
         </form>

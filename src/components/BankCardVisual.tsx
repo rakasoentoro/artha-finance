@@ -95,10 +95,16 @@ export function BankCardVisual({
         <span className="bank-card-chip" aria-hidden="true" />
       </div>
 
-      {/* Middle Row: Balance */}
+      {/* Middle Row: Balance or Credit Card Bill */}
       <div style={{ position: 'relative', zIndex: 1 }}>
         <div style={{ fontSize: '0.68rem', letterSpacing: '0.06em', textTransform: 'uppercase', opacity: 0.78 }}>
-          Saldo Tersedia
+          {account.type === 'credit'
+            ? balance < 0
+              ? 'Tagihan Berjalan'
+              : balance > 0
+                ? 'Saldo Lebih Bayar'
+                : 'Tagihan Kartu Kredit'
+            : 'Saldo Tersedia'}
         </div>
         <div
           className="mono-num"
@@ -109,8 +115,15 @@ export function BankCardVisual({
             color: balance < 0 ? '#FECACA' : '#FFFFFF',
           }}
         >
-          {formatCurrency(balance, currency, privacyMode)}
+          {account.type === 'credit' && balance < 0
+            ? formatCurrency(Math.abs(balance), currency, privacyMode)
+            : formatCurrency(balance, currency, privacyMode)}
         </div>
+        {account.type === 'credit' && typeof account.creditLimit === 'number' && account.creditLimit > 0 && (
+          <div className="mono-num" style={{ fontSize: '0.7rem', opacity: 0.84, marginTop: 2 }}>
+            Sisa limit: {formatCurrency(Math.max(0, account.creditLimit - Math.max(0, -balance)), currency, privacyMode)}
+          </div>
+        )}
       </div>
 
       {/* Bottom Row: Account Number with Eye Toggle + Owner + Actions */}

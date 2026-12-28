@@ -15,9 +15,11 @@ import type {
 } from '../types/finance';
 import { createEmptyState, createSeedState, DEFAULT_MEMBERS } from '../data/seedData';
 import { advanceDueDate, getTodayYMD } from '../utils/format';
+import { signOutFirebaseAuth } from '../utils/firebaseAuth';
 
 const STORAGE_KEY = 'artha-finance-family-v3';
 const THEME_KEY = 'artha-color-scheme';
+const CLOUD_MODE_KEY = 'artha_cloud_mode';
 export const LAST_USER_KEY = 'artha_last_user';
 
 export interface RememberedUser {
@@ -25,6 +27,24 @@ export interface RememberedUser {
   name: string;
   avatarUrl?: string | null;
   hasPin?: boolean;
+}
+
+function getCloudModeFlag(): 'authenticated' | 'locked' | null {
+  try {
+    const val = localStorage.getItem(CLOUD_MODE_KEY);
+    if (val === 'authenticated' || val === 'locked') return val;
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
+function setCloudModeFlag(mode: 'authenticated' | 'locked'): void {
+  try {
+    localStorage.setItem(CLOUD_MODE_KEY, mode);
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export function getRememberedUser(): RememberedUser | null {
@@ -41,7 +61,10 @@ export function getRememberedUser(): RememberedUser | null {
 
 function saveRememberedUser(user: RememberedUser | null): void {
   try {
-    if (!user) return;
+    if (!user) {
+      localStorage.removeItem(LAST_USER_KEY);
+      return;
+    }
     localStorage.setItem(LAST_USER_KEY, JSON.stringify(user));
   } catch {
     // Ignore storage errors
@@ -62,6 +85,46 @@ function applyColorScheme(pref: ColorSchemePreference): void {
   } catch {
     // Ignore storage access errors in restricted modes
   }
+}
+
+function sortTransactionsDesc(list: Transaction[]): Transaction[] {
+  return [...list].sort(
+    (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
+  );
+}
+
+/**
+ * Union-merge concurrent family states on HTTP 409 version conflicts so
+ * newly added transactions/accounts from one spouse never overwrite the other's.
+ */
+function mergeById<T extends { id: string }>(serverItems: T[], localItems: T[]): T[] {
+  const map = new Map<string, T>();
+  for (const item of serverItems) {
+    map.set(item.id, item);
+  }
+  for (const local of localItems) {
+    if (!map.has(local.id)) {
+      map.set(local.id, local);
+    }
+  }
+  return Array.from(map.values());
+}
+
+function mergeConcurrentStates(serverState: FinanceState, localState: FinanceState): FinanceState {
+  return {
+    members: mergeById(serverState.members, localState.members),
+    accounts: mergeById(serverState.accounts, localState.accounts),
+    categories: mergeById(serverState.categories, localState.categories),
+    transactions: sortTransactionsDesc(mergeById(serverState.transactions, localState.transactions)),
+    budgets: mergeById(serverState.budgets, localState.budgets),
+    goals: mergeById(serverState.goals, localState.goals),
+    recurring: mergeById(serverState.recurring, localState.recurring),
+    settings: {
+      ...serverState.settings,
+      privacyMode: localState.settings.privacyMode,
+      colorScheme: localState.settings.colorScheme,
+    },
+  };
 }
 
 export function normalizeFinanceState(raw: Partial<FinanceState>): FinanceState {
@@ -107,6 +170,11 @@ export function normalizeFinanceState(raw: Partial<FinanceState>): FinanceState 
 
 function loadInitialState(): FinanceState {
   try {
+    // Security fix (AF-03): never hydrate residual sensitive storage when cloud session is locked
+    if (getCloudModeFlag() === 'locked') {
+      localStorage.removeItem(STORAGE_KEY);
+      return createEmptyState();
+    }
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<FinanceState>;
@@ -153,6 +221,7 @@ interface FinanceContextValue {
 
   // Transactions
   addTransaction: (tx: Omit<Transaction, 'id' | 'createdAt'>) => void;
+  addTransactionsBulk: (items: Omit<Transaction, 'id' | 'createdAt'>[]) => void;
   updateTransaction: (id: string, tx: Omit<Transaction, 'id' | 'createdAt'>) => void;
   deleteTransaction: (id: string) => void;
 
@@ -169,7 +238,7 @@ interface FinanceContextValue {
   addGoal: (goal: Omit<SavingsGoal, 'id'>) => void;
   updateGoal: (id: string, goal: Partial<Omit<SavingsGoal, 'id'>>) => void;
   deleteGoal: (id: string) => void;
-  contributeToGoal: (goalId: string, amount: number, fromAccountId: string) => void;
+  contributeToGoal: (goalId: string, amount: number, fromAccountId: string, toAccountId?: string) => void;
 
   // Recurring
   addRecurring: (item: Omit<RecurringItem, 'id'>) => void;
@@ -195,6 +264,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [cloudSession, setCloudSession] = useState<CloudSessionInfo>({
     checking: true,
     cloudSyncAvailable: false,
+    offlineLocked: false,
     pinConfigured: false,
     hasUsers: false,
     hasPasskeys: false,
@@ -212,6 +282,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   });
 
   const cloudReadyRef = useRef(false);
+  const cloudVersionRef = useRef(0);
   const skipNextUploadRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
 
@@ -227,36 +298,79 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     }, 4500);
   }, []);
 
-  // Persist locally
+  // Persist locally ONLY when not in a locked cloud state
   useEffect(() => {
+    if (getCloudModeFlag() === 'locked') return;
+    if (cloudSession.cloudSyncAvailable && !cloudSession.authorized) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // Ignore quota errors
     }
-  }, [state]);
+  }, [state, cloudSession.cloudSyncAvailable, cloudSession.authorized]);
 
-  // Upload to Cloudflare D1 when cloud sync is active
-  const uploadStateToCloud = useCallback(async (nextState: FinanceState) => {
-    setCloudSession((prev) => ({ ...prev, status: 'syncing' }));
-    try {
-      const res = await fetch('/api/state', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state: nextState }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { updatedAt?: string; updatedBy?: string };
-      setCloudSession((prev) => ({
-        ...prev,
-        status: 'synced',
-        lastSyncedAt: data.updatedAt ?? new Date().toISOString(),
-        lastUpdatedBy: data.updatedBy ?? prev.lastUpdatedBy,
-      }));
-    } catch {
-      setCloudSession((prev) => ({ ...prev, status: 'error' }));
-    }
-  }, []);
+  // Upload to Cloudflare D1 with Optimistic Concurrency Control (AF-06)
+  const uploadStateToCloud = useCallback(
+    async function uploadImpl(nextState: FinanceState, isRetry = false): Promise<void> {
+      setCloudSession((prev) => ({ ...prev, status: 'syncing' }));
+      try {
+        const res = await fetch('/api/state', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            state: nextState,
+            expectedVersion: cloudVersionRef.current,
+          }),
+        });
+
+        if (res.status === 409 && !isRetry) {
+          const conflict = (await res.json()) as {
+            state?: Partial<FinanceState> | null;
+            version?: number;
+            updatedAt?: string | null;
+            updatedBy?: string | null;
+          };
+          if (typeof conflict.version === 'number') {
+            cloudVersionRef.current = conflict.version;
+          }
+          if (conflict.state) {
+            const serverNormalized = normalizeFinanceState(conflict.state);
+            const merged = mergeConcurrentStates(serverNormalized, nextState);
+            skipNextUploadRef.current = true;
+            setState(merged);
+            pushToast({
+              title: 'Sinkronisasi otomatis digabungkan',
+              description: conflict.updatedBy
+                ? `Digabung dengan pembaruan terbaru dari ${conflict.updatedBy}.`
+                : 'Digabung dengan perubahan dari perangkat lain.',
+              variant: 'info',
+            });
+            await uploadImpl(merged, true);
+            return;
+          }
+        }
+
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as {
+          version?: number;
+          updatedAt?: string;
+          updatedBy?: string;
+        };
+        if (typeof data.version === 'number') {
+          cloudVersionRef.current = data.version;
+        }
+        setCloudSession((prev) => ({
+          ...prev,
+          status: 'synced',
+          lastSyncedAt: data.updatedAt ?? new Date().toISOString(),
+          lastUpdatedBy: data.updatedBy ?? prev.lastUpdatedBy,
+        }));
+      } catch {
+        setCloudSession((prev) => ({ ...prev, status: 'error' }));
+      }
+    },
+    [pushToast]
+  );
 
   // Debounced auto-push on state mutations when cloud D1 is available
   useEffect(() => {
@@ -280,6 +394,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const meRes = await fetch('/api/me', { cache: 'no-store' });
       const contentType = meRes.headers.get('content-type') ?? '';
       if (!meRes.ok || !contentType.includes('application/json')) {
+        if (getCloudModeFlag() === 'locked') {
+          setCloudSession((prev) => ({
+            ...prev,
+            checking: false,
+            cloudSyncAvailable: true,
+            offlineLocked: true,
+            authenticated: false,
+            authorized: false,
+            status: 'error',
+          }));
+          return;
+        }
         setCloudSession((prev) => ({ ...prev, checking: false, cloudSyncAvailable: false, status: 'local' }));
         return;
       }
@@ -303,6 +429,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         setCloudSession({
           checking: false,
           cloudSyncAvailable: false,
+          offlineLocked: false,
           pinConfigured: false,
           hasUsers: false,
           hasPasskeys: false,
@@ -323,9 +450,19 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       if (!me.authorized) {
         cloudReadyRef.current = false;
+        cloudVersionRef.current = 0;
+        setCloudModeFlag('locked');
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+        } catch {
+          // Ignore storage error
+        }
+        skipNextUploadRef.current = true;
+        setState(createEmptyState());
         setCloudSession({
           checking: false,
           cloudSyncAvailable: true,
+          offlineLocked: false,
           pinConfigured: me.pinConfigured,
           hasUsers: Boolean(me.hasUsers),
           hasPasskeys: me.hasPasskeys,
@@ -344,6 +481,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      setCloudModeFlag('authenticated');
+
       if (me.user) {
         saveRememberedUser({
           email: me.user.email,
@@ -357,6 +496,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         checking: false,
         cloudSyncAvailable: true,
+        offlineLocked: false,
         pinConfigured: me.pinConfigured,
         hasUsers: Boolean(me.hasUsers),
         hasPasskeys: me.hasPasskeys,
@@ -377,10 +517,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         initialized: boolean;
         familyId?: string;
         state: Partial<FinanceState> | null;
+        version?: number;
         updatedAt: string | null;
         updatedBy: string | null;
       };
 
+      cloudVersionRef.current = payload.version ?? 0;
       cloudReadyRef.current = true;
 
       if (payload.initialized && payload.state) {
@@ -441,6 +583,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         setCloudSession({
           checking: false,
           cloudSyncAvailable: true,
+          offlineLocked: false,
           pinConfigured: me.pinConfigured,
           hasUsers: Boolean(me.hasUsers),
           hasPasskeys: me.hasPasskeys,
@@ -482,36 +625,80 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               base.settings.familyName = me.family?.name || `Keluarga ${me.user.name}`;
               return base;
             })()
-          : null;
+          : createEmptyState();
 
-        if (freshState) {
-          skipNextUploadRef.current = true;
-          setState(freshState);
-          void uploadStateToCloud(freshState);
-        } else {
-          setState((current) => {
-            void uploadStateToCloud(current);
-            return current;
-          });
-        }
+        skipNextUploadRef.current = true;
+        setState(freshState);
+        void uploadStateToCloud(freshState);
       }
     } catch {
+      // Security fix (AF-03): if previously logged out / locked, DO NOT bypass FamilyAuthGate while offline
+      if (getCloudModeFlag() === 'locked') {
+        setCloudSession((prev) => ({
+          ...prev,
+          checking: false,
+          cloudSyncAvailable: true,
+          offlineLocked: true,
+          authenticated: false,
+          authorized: false,
+          status: 'error',
+        }));
+        return;
+      }
       setCloudSession((prev) => ({ ...prev, checking: false, cloudSyncAvailable: false, status: 'local' }));
     }
   }, [uploadStateToCloud]);
 
   const logoutCloudSession = useCallback(async () => {
-    try {
-      await fetch('/api/auth/logout', { method: 'POST' });
-    } catch {
-      // Ignore network errors on logout
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
     }
     cloudReadyRef.current = false;
+    cloudVersionRef.current = 0;
+    setCloudModeFlag('locked');
+
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(LAST_USER_KEY);
+      sessionStorage.clear();
+    } catch {
+      // Ignore storage cleanup errors
+    }
+
+    try {
+      navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_USER_STATE' });
+    } catch {
+      // Ignore SW message error
+    }
+
+    skipNextUploadRef.current = true;
+    setState(createEmptyState());
+
+    await Promise.allSettled([
+      signOutFirebaseAuth(),
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      }),
+    ]);
+
     await syncFromCloud();
   }, [syncFromCloud]);
 
   useEffect(() => {
-    void syncFromCloud();
+    const timer = window.setTimeout(() => {
+      void syncFromCloud();
+    }, 0);
+    const onOnline = () => {
+      void syncFromCloud();
+    };
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', onOnline);
+    };
   }, [syncFromCloud]);
 
   // Sync color scheme with meta tag & listen to storage changes across tabs
@@ -693,9 +880,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         };
         return {
           ...prev,
-          transactions: [created, ...prev.transactions].sort(
-            (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
-          ),
+          transactions: sortTransactionsDesc([created, ...prev.transactions]),
         };
       });
       pushToast({
@@ -707,23 +892,59 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [pushToast]
   );
 
+  // Bulk O(N log N) import avoiding 5,000 individual React commits & 5,000 toast timers (AF-11)
+  const addTransactionsBulk = useCallback((items: Omit<Transaction, 'id' | 'createdAt'>[]) => {
+    if (items.length === 0) return;
+    setState((prev) => {
+      const accOwnerMap = new Map(prev.accounts.map((a) => [a.id, a.ownerMemberId]));
+      const baseMs = Date.now();
+      const createdList: Transaction[] = items.map((tx, idx) => ({
+        ...tx,
+        memberId: tx.memberId || accOwnerMap.get(tx.accountId) || prev.settings.activeMemberId,
+        id: makeId('tx'),
+        createdAt: new Date(baseMs + idx).toISOString(),
+      }));
+      return {
+        ...prev,
+        transactions: sortTransactionsDesc([...createdList, ...prev.transactions]),
+      };
+    });
+  }, []);
+
   const updateTransaction = useCallback(
     (id: string, tx: Omit<Transaction, 'id' | 'createdAt'>) => {
       setState((prev) => {
+        const existingTx = prev.transactions.find((t) => t.id === id);
         const acc = prev.accounts.find((a) => a.id === tx.accountId);
+        const nextTransactions = sortTransactionsDesc(
+          prev.transactions.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  ...tx,
+                  memberId: tx.memberId || acc?.ownerMemberId || item.memberId,
+                }
+              : item
+          )
+        );
+
+        // Keep linked savings goal currentAmount in sync when editing a goal contribution (AF-12)
+        let nextGoals = prev.goals;
+        if (existingTx?.goalId) {
+          const delta = tx.amount - existingTx.amount;
+          if (delta !== 0) {
+            nextGoals = prev.goals.map((g) =>
+              g.id === existingTx.goalId
+                ? { ...g, currentAmount: Math.max(0, g.currentAmount + delta) }
+                : g
+            );
+          }
+        }
+
         return {
           ...prev,
-          transactions: prev.transactions
-            .map((item) =>
-              item.id === id
-                ? {
-                    ...item,
-                    ...tx,
-                    memberId: tx.memberId || acc?.ownerMemberId || item.memberId,
-                  }
-                : item
-            )
-            .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)),
+          goals: nextGoals,
+          transactions: nextTransactions,
         };
       });
       pushToast({ title: 'Transaksi diperbarui', description: tx.description, variant: 'info' });
@@ -736,8 +957,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       let removed: Transaction | undefined;
       setState((prev) => {
         removed = prev.transactions.find((t) => t.id === id);
+        const nextGoals =
+          removed?.goalId
+            ? prev.goals.map((g) =>
+                g.id === removed!.goalId
+                  ? { ...g, currentAmount: Math.max(0, g.currentAmount - removed!.amount) }
+                  : g
+              )
+            : prev.goals;
+
         return {
           ...prev,
+          goals: nextGoals,
           transactions: prev.transactions.filter((t) => t.id !== id),
         };
       });
@@ -750,9 +981,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           undoAction: () => {
             setState((prev) => ({
               ...prev,
-              transactions: [snapshot, ...prev.transactions].sort((a, b) =>
-                b.date.localeCompare(a.date)
-              ),
+              goals: snapshot.goalId
+                ? prev.goals.map((g) =>
+                    g.id === snapshot.goalId
+                      ? { ...g, currentAmount: g.currentAmount + snapshot.amount }
+                      : g
+                  )
+                : prev.goals,
+              transactions: sortTransactionsDesc([snapshot, ...prev.transactions]),
             }));
           },
         });
@@ -889,19 +1125,21 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const contributeToGoal = useCallback(
-    (goalId: string, amount: number, fromAccountId: string) => {
+    (goalId: string, amount: number, fromAccountId: string, toAccountId?: string) => {
       setState((prev) => {
         const goal = prev.goals.find((g) => g.id === goalId);
         if (!goal) return prev;
         const acc = prev.accounts.find((a) => a.id === fromAccountId);
+        const isTransfer = Boolean(toAccountId && toAccountId !== fromAccountId);
         const tx: Transaction = {
           id: makeId('tx'),
-          type: 'expense',
+          type: isTransfer ? 'transfer' : 'expense',
           amount,
           date: getTodayYMD(),
           description: `Setoran Target: ${goal.name}`,
           categoryId: 'cat-saving-alloc',
           accountId: fromAccountId,
+          toAccountId: isTransfer ? toAccountId : undefined,
           memberId: acc?.ownerMemberId || prev.settings.activeMemberId,
           goalId,
           createdAt: new Date().toISOString(),
@@ -911,7 +1149,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           goals: prev.goals.map((g) =>
             g.id === goalId ? { ...g, currentAmount: g.currentAmount + amount } : g
           ),
-          transactions: [tx, ...prev.transactions],
+          transactions: sortTransactionsDesc([tx, ...prev.transactions]),
         };
       });
       pushToast({ title: 'Setoran target berhasil dicatat', variant: 'success' });
@@ -975,7 +1213,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         };
         return {
           ...prev,
-          transactions: [tx, ...prev.transactions],
+          transactions: sortTransactionsDesc([tx, ...prev.transactions]),
           recurring: prev.recurring.map((r) =>
             r.id === id
               ? {
@@ -1037,25 +1275,26 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
     if (cloudSession.user) {
       const connected = cloudSession.family?.connectedAccounts ?? [];
-      const builtMembers: FamilyMember[] = connected.length > 0
-        ? connected.map((c, idx) => ({
-            id: c.memberId,
-            name: c.name,
-            roleLabel: c.role === 'owner' ? 'Pemilik' : 'Anggota',
-            email: c.email,
-            avatarUrl: c.avatarUrl ?? undefined,
-            color: palette[idx % palette.length],
-          }))
-        : [
-            {
-              id: cloudSession.user.memberId,
-              name: cloudSession.user.name,
-              roleLabel: cloudSession.user.role === 'owner' ? 'Pemilik' : 'Anggota',
-              email: cloudSession.user.email,
-              avatarUrl: cloudSession.user.avatarUrl ?? undefined,
-              color: palette[0],
-            },
-          ];
+      const builtMembers: FamilyMember[] =
+        connected.length > 0
+          ? connected.map((c, idx) => ({
+              id: c.memberId,
+              name: c.name,
+              roleLabel: c.role === 'owner' ? 'Pemilik' : 'Anggota',
+              email: c.email,
+              avatarUrl: c.avatarUrl ?? undefined,
+              color: palette[idx % palette.length],
+            }))
+          : [
+              {
+                id: cloudSession.user.memberId,
+                name: cloudSession.user.name,
+                roleLabel: cloudSession.user.role === 'owner' ? 'Pemilik' : 'Anggota',
+                email: cloudSession.user.email,
+                avatarUrl: cloudSession.user.avatarUrl ?? undefined,
+                color: palette[0],
+              },
+            ];
 
       builtMembers.push({
         id: 'mem-shared',
@@ -1090,6 +1329,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         updateMember,
         deleteMember,
         addTransaction,
+        addTransactionsBulk,
         updateTransaction,
         deleteTransaction,
         addAccount,

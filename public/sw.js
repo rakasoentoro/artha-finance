@@ -1,12 +1,14 @@
 // Artha Web App Service Worker
 // Security-first caching: NEVER cache /api/* responses or sensitive user data.
-const CACHE_NAME = 'artha-shell-v1';
+const CACHE_NAME = 'artha-shell-v2';
 const APP_SHELL = [
   '/',
+  '/theme-init.js',
   '/manifest.webmanifest',
   '/favicon.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
   '/icons/apple-touch-icon.png',
 ];
 
@@ -32,6 +34,20 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'CLEAR_USER_STATE') {
+    event.waitUntil(
+      caches
+        .keys()
+        .then((keys) =>
+          Promise.all(
+            keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+          )
+        )
+    );
+  }
+});
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -46,7 +62,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          // Only cache clean root shell without OAuth/query parameters
+          if (response.ok && url.pathname === '/' && !url.search) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => {});
           }
@@ -57,10 +74,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for static assets (/assets/*, icons, manifest)
+  // Stale-while-revalidate for static assets (/assets/*, icons, theme-init, manifest)
   if (
     url.pathname.startsWith('/assets/') ||
     url.pathname.startsWith('/icons/') ||
+    url.pathname === '/theme-init.js' ||
     url.pathname === '/favicon.svg' ||
     url.pathname === '/manifest.webmanifest'
   ) {

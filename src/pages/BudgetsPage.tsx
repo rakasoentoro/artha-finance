@@ -325,8 +325,11 @@ export function BudgetsPage() {
                 value={monthlyLimit}
                 onChange={setMonthlyLimit}
                 aria-invalid={submitted && (!monthlyLimit || Number(monthlyLimit) <= 0) ? 'true' : 'false'}
+                aria-describedby={
+                  submitted && (!monthlyLimit || Number(monthlyLimit) <= 0) ? 'bdg-limit-err' : undefined
+                }
               />
-              <div className="error-msg">
+              <div id="bdg-limit-err" className="error-msg">
                 <WarningCircle size={14} weight="fill" aria-hidden="true" />
                 <span>Masukkan batas nominal yang valid.</span>
               </div>

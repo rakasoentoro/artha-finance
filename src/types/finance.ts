@@ -180,6 +180,7 @@ export interface FamilyLinkInfo {
 export interface CloudSessionInfo {
   checking: boolean;
   cloudSyncAvailable: boolean;
+  offlineLocked?: boolean;
   pinConfigured: boolean;
   hasUsers: boolean;
   hasPasskeys: boolean;

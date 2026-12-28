@@ -345,8 +345,9 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   aria-invalid={submitted && !name.trim() ? 'true' : 'false'}
+                  aria-describedby={submitted && !name.trim() ? 'acc-name-err' : undefined}
                 />
-                <div className="error-msg">
+                <div id="acc-name-err" className="error-msg">
                   <WarningCircle size={14} weight="fill" aria-hidden="true" />
                   <span>Nama rekening wajib diisi.</span>
                 </div>
@@ -387,7 +388,13 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
 
               <div className="field">
                 <label htmlFor="acc-bal" className="field-label">
-                  {editing ? 'Saldo Saat Ini' : 'Saldo Awal'}
+                  {type === 'credit'
+                    ? editing
+                      ? 'Saldo Kartu (negatif = tagihan)'
+                      : 'Saldo Awal (0 atau negatif)'
+                    : editing
+                      ? 'Saldo Saat Ini'
+                      : 'Saldo Awal'}
                 </label>
                 <CurrencyInput
                   id="acc-bal"

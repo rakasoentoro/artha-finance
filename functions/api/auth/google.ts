@@ -1,62 +1,63 @@
 import {
   DEFAULT_FAMILY_ID,
+  DEFAULT_FIREBASE_PROJECT_ID,
   bytesToBase64Url,
+  checkRateLimitByKey,
+  clearFailedAttemptsByKey,
   createSessionCookie,
   createUniqueFamily,
+  enforceSameOriginMutation,
   ensureAuthTables,
-  getOrCreateAuthConfig,
+  getClientIp,
   getOrCreateFamily,
   hashPassword,
   jsonResponse,
   makeEntityId,
   normalizeEmail,
   normalizeInviteCode,
+  recordFailedAttemptByKey,
+  resolveSessionSecret,
+  verifyFirebaseGoogleIdToken,
+  verifyGoogleOAuthIdToken,
+  verifyPasswordHash,
   type FamilyRow,
   type PagesContext,
   type UserRow,
 } from '../../lib/auth';
 
-interface GoogleTokenInfo {
-  aud?: string;
-  sub?: string;
-  email?: string;
-  email_verified?: string | boolean;
-  name?: string;
-  picture?: string;
-}
-
-interface FirebaseLookupResponse {
-  users?: Array<{
-    localId?: string;
-    email?: string;
-    emailVerified?: boolean;
-    displayName?: string;
-    photoUrl?: string;
-    providerUserInfo?: Array<{
-      providerId?: string;
-      rawId?: string;
-      email?: string;
-      displayName?: string;
-      photoUrl?: string;
-    }>;
-  }>;
-}
-
-const DEFAULT_FIREBASE_API_KEY = 'AIzaSyBcQN2gPZFPD0MvzxjIMpITGQIiIAVJ4co';
-
 export const onRequestPost = async (context: PagesContext): Promise<Response> => {
+  const csrfErr = enforceSameOriginMutation(context.request);
+  if (csrfErr) return csrfErr;
+
   const db = context.env?.DB;
   if (!db) return jsonResponse({ error: 'Database belum terhubung.' }, 503);
 
   const expectedClientId = context.env?.GOOGLE_CLIENT_ID?.trim();
-  const firebaseApiKey = context.env?.FIREBASE_API_KEY?.trim() || DEFAULT_FIREBASE_API_KEY;
+  const firebaseProjectId =
+    context.env?.FIREBASE_PROJECT_ID?.trim() || DEFAULT_FIREBASE_PROJECT_ID;
+  const pepper = context.env?.AUTH_PEPPER;
 
   try {
     await ensureAuthTables(db);
+    const ip = getClientIp(context.request);
+    const ipRateKey = `google:ip:${ip}`;
+    const inviteRateKey = `invite:ip:${ip}`;
+
+    const ipLimit = await checkRateLimitByKey(ipRateKey, db);
+    if (!ipLimit.allowed) {
+      const mins = Math.max(1, Math.ceil((ipLimit.retryAfterSec ?? 60) / 60));
+      return jsonResponse(
+        { error: `Terlalu banyak percobaan autentikasi gagal. Coba lagi dalam ${mins} menit.` },
+        429
+      );
+    }
+
     const body = (await context.request.json()) as {
       credential?: string;
       firebaseIdToken?: string;
       inviteCode?: string;
+      linkPassword?: string;
+      claimUnverifiedEmail?: boolean;
     };
 
     const firebaseIdToken = typeof body?.firebaseIdToken === 'string' ? body.firebaseIdToken.trim() : '';
@@ -66,41 +67,14 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       return jsonResponse({ error: 'Token login Google tidak ditemukan.' }, 400);
     }
 
-    let rawEmail = '';
-    let googleSub = '';
-    let displayName = '';
-    let pictureUrl: string | null = null;
+    let verifiedIdentity = null;
 
     if (firebaseIdToken) {
-      const lookupRes = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idToken: firebaseIdToken }),
-        }
-      );
-
-      if (!lookupRes.ok) {
+      verifiedIdentity = await verifyFirebaseGoogleIdToken(firebaseIdToken, firebaseProjectId);
+      if (!verifiedIdentity) {
+        await recordFailedAttemptByKey(ipRateKey, db, { maxAttempts: 10 });
         return jsonResponse({ error: 'Token Google Firebase tidak valid atau sudah kedaluwarsa.' }, 401);
       }
-
-      const lookupData = (await lookupRes.json()) as FirebaseLookupResponse;
-      const fbUser = lookupData.users?.[0];
-      const googleProvider = fbUser?.providerUserInfo?.find((p) => p.providerId === 'google.com');
-
-      if (!fbUser || !fbUser.email || (!fbUser.emailVerified && !googleProvider)) {
-        return jsonResponse({ error: 'Akun Google harus memiliki email yang terverifikasi.' }, 401);
-      }
-
-      rawEmail = fbUser.email;
-      googleSub = googleProvider?.rawId || fbUser.localId || '';
-      displayName =
-        (fbUser.displayName && fbUser.displayName.trim()) ||
-        (googleProvider?.displayName && googleProvider.displayName.trim()) ||
-        rawEmail.split('@')[0];
-      const rawPic = fbUser.photoUrl || googleProvider?.photoUrl || '';
-      pictureUrl = typeof rawPic === 'string' && rawPic.startsWith('https://') ? rawPic : null;
     } else {
       if (!expectedClientId) {
         return jsonResponse(
@@ -108,50 +82,174 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
           503
         );
       }
-      const tokenRes = await fetch(
-        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
-      );
-      if (!tokenRes.ok) {
-        return jsonResponse({ error: 'Token Google tidak valid atau sudah kedaluwarsa.' }, 401);
+      verifiedIdentity = await verifyGoogleOAuthIdToken(credential, expectedClientId);
+      if (!verifiedIdentity) {
+        await recordFailedAttemptByKey(ipRateKey, db, { maxAttempts: 10 });
+        return jsonResponse({ error: 'Token Google tidak valid atau bukan untuk aplikasi ini.' }, 401);
       }
-
-      const info = (await tokenRes.json()) as GoogleTokenInfo;
-      if (info.aud !== expectedClientId) {
-        return jsonResponse({ error: 'Token Google bukan untuk aplikasi ini.' }, 401);
-      }
-
-      const emailVerified = info.email_verified === true || info.email_verified === 'true';
-      if (!emailVerified || !info.email || !info.sub) {
-        return jsonResponse({ error: 'Akun Google harus memiliki email yang terverifikasi.' }, 401);
-      }
-
-      rawEmail = info.email;
-      googleSub = info.sub;
-      displayName = (info.name && info.name.trim()) || rawEmail.split('@')[0];
-      pictureUrl = typeof info.picture === 'string' && info.picture.startsWith('https://') ? info.picture : null;
     }
 
-    const email = normalizeEmail(rawEmail);
-
-    let user = await db
-      .prepare('SELECT * FROM users WHERE email = ? OR google_sub = ? LIMIT 1')
-      .bind(email, googleSub)
-      .first<UserRow>();
-
+    const email = normalizeEmail(verifiedIdentity.email);
+    const googleSub = verifiedIdentity.sub;
+    const displayName = verifiedIdentity.name;
+    const pictureUrl = verifiedIdentity.picture;
     const now = new Date().toISOString();
 
+    // 1. Prefer exact google_sub match
+    let user = await db
+      .prepare('SELECT * FROM users WHERE google_sub = ? LIMIT 1')
+      .bind(googleSub)
+      .first<UserRow>();
+
+    // 2. Otherwise check email match with strict anti-takeover verification
+    if (!user) {
+      const emailUser = await db
+        .prepare('SELECT * FROM users WHERE email = ? LIMIT 1')
+        .bind(email)
+        .first<UserRow>();
+
+      if (emailUser) {
+        if (emailUser.google_sub && emailUser.google_sub !== googleSub) {
+          return jsonResponse({ error: 'Email ini sudah tertaut ke akun Google yang berbeda.' }, 409);
+        }
+
+        const linkPassword = typeof body?.linkPassword === 'string' ? body.linkPassword : '';
+        const isEmailUnverified = (emailUser.email_verified ?? 0) === 0;
+
+        if (linkPassword) {
+          const linkRateKey = `google-link:${emailUser.id}`;
+          const linkLimit = await checkRateLimitByKey(linkRateKey, db);
+          if (!linkLimit.allowed) {
+            return jsonResponse(
+              { error: 'Terlalu banyak percobaan kata sandi salah. Coba lagi dalam 15 menit.' },
+              429
+            );
+          }
+
+          const pwValid = await verifyPasswordHash(
+            linkPassword,
+            emailUser.password_hash,
+            emailUser.password_salt,
+            pepper
+          );
+          if (!pwValid) {
+            await recordFailedAttemptByKey(linkRateKey, db, { maxAttempts: 5 });
+            return jsonResponse(
+              {
+                error: 'Kata sandi konfirmasi tidak cocok.',
+                requiresPasswordLink: true,
+                canClaimUnverified: isEmailUnverified,
+              },
+              401
+            );
+          }
+
+          await clearFailedAttemptsByKey(linkRateKey, db);
+          user = emailUser;
+        } else if (body?.claimUnverifiedEmail === true && isEmailUnverified) {
+          // True Google email owner reclaiming an unverified squatted email address:
+          // Wipe squatter credentials, passkeys, and detach into a fresh clean family ledger.
+          const randomPw = new Uint8Array(32);
+          crypto.getRandomValues(randomPw);
+          const { hash, salt } = await hashPassword(bytesToBase64Url(randomPw), undefined, pepper);
+          const freshFamily = await createUniqueFamily(db, `Keluarga ${displayName}`);
+          const freshMemberId = makeEntityId('mem');
+          const nextSv = (emailUser.session_version ?? 1) + 1;
+
+          await db
+            .prepare('DELETE FROM passkey_credentials WHERE member_id = ?')
+            .bind(emailUser.member_id)
+            .run();
+
+          await db
+            .prepare(
+              `UPDATE users
+               SET name = ?, password_hash = ?, password_salt = ?, pin_hash = NULL, pin_salt = NULL,
+                   avatar_url = ?, google_sub = ?, family_id = ?, member_id = ?, role = 'owner',
+                   session_version = ?, email_verified = 1, updated_at = ?
+               WHERE id = ?`
+            )
+            .bind(
+              displayName,
+              hash,
+              salt,
+              pictureUrl,
+              googleSub,
+              freshFamily.id,
+              freshMemberId,
+              nextSv,
+              now,
+              emailUser.id
+            )
+            .run();
+
+          const secret = await resolveSessionSecret(db, context.env);
+          const cookie = await createSessionCookie(
+            context.request,
+            secret,
+            freshMemberId,
+            displayName,
+            {
+              userId: emailUser.id,
+              email,
+              familyId: freshFamily.id,
+              role: 'owner',
+              sessionVersion: nextSv,
+            }
+          );
+
+          return jsonResponse(
+            {
+              ok: true,
+              user: {
+                id: emailUser.id,
+                email,
+                name: displayName,
+                memberId: freshMemberId,
+                role: 'owner',
+                avatarUrl: pictureUrl,
+                hasPin: false,
+              },
+              family: {
+                id: freshFamily.id,
+                name: freshFamily.name,
+                inviteCode: freshFamily.invite_code,
+              },
+            },
+            200,
+            { 'Set-Cookie': cookie }
+          );
+        } else {
+          return jsonResponse(
+            {
+              error:
+                'Email ini sudah terdaftar menggunakan kata sandi. Masukkan kata sandi Anda untuk menautkan login Google ke pembukuan yang ada.',
+              requiresPasswordLink: true,
+              canClaimUnverified: isEmailUnverified,
+              email,
+            },
+            409
+          );
+        }
+      }
+    }
+
     if (user) {
+      await clearFailedAttemptsByKey(ipRateKey, db);
       const nextAvatar = user.avatar_url || pictureUrl;
+      const currentSv = user.session_version ?? 1;
       await db
-        .prepare('UPDATE users SET google_sub = ?, avatar_url = ?, updated_at = ? WHERE id = ?')
+        .prepare(
+          'UPDATE users SET google_sub = ?, avatar_url = ?, email_verified = 1, updated_at = ? WHERE id = ?'
+        )
         .bind(googleSub, nextAvatar, now, user.id)
         .run();
 
-      const config = await getOrCreateAuthConfig(db);
+      const secret = await resolveSessionSecret(db, context.env);
       const role = user.role === 'member' ? 'member' : 'owner';
       const cookie = await createSessionCookie(
         context.request,
-        config.session_secret,
+        secret,
         user.member_id,
         user.name,
         {
@@ -159,6 +257,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
           email: user.email,
           familyId: user.family_id,
           role,
+          sessionVersion: currentSv,
         }
       );
 
@@ -186,17 +285,27 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
     let role: 'owner' | 'member' = 'owner';
 
     if (rawInvite) {
+      const inviteLimit = await checkRateLimitByKey(inviteRateKey, db);
+      if (!inviteLimit.allowed) {
+        return jsonResponse(
+          { error: 'Terlalu banyak percobaan kode sambung tidak valid. Coba lagi dalam 15 menit.' },
+          429
+        );
+      }
+
       const targetFamily = await db
         .prepare('SELECT id, name, invite_code, created_at, updated_at FROM families WHERE invite_code = ?')
         .bind(rawInvite)
         .first<FamilyRow>();
 
       if (!targetFamily) {
+        await recordFailedAttemptByKey(inviteRateKey, db, { maxAttempts: 5 });
         return jsonResponse(
           { error: 'Kode sambung keluarga tidak ditemukan. Periksa kembali kode dari pasangan Anda.' },
           404
         );
       }
+      await clearFailedAttemptsByKey(inviteRateKey, db);
       family = targetFamily;
       role = 'member';
     } else {
@@ -226,22 +335,22 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
 
     const randomPw = new Uint8Array(32);
     crypto.getRandomValues(randomPw);
-    const { hash, salt } = await hashPassword(bytesToBase64Url(randomPw));
+    const { hash, salt } = await hashPassword(bytesToBase64Url(randomPw), undefined, pepper);
     const userId = makeEntityId('usr');
     const memberId = makeEntityId('mem');
 
     await db
       .prepare(
-        `INSERT INTO users (id, email, name, password_hash, password_salt, pin_hash, pin_salt, avatar_url, google_sub, family_id, member_id, role, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO users (id, email, name, password_hash, password_salt, pin_hash, pin_salt, avatar_url, google_sub, family_id, member_id, role, session_version, email_verified, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, 1, 1, ?, ?)`
       )
       .bind(userId, email, displayName, hash, salt, pictureUrl, googleSub, family.id, memberId, role, now, now)
       .run();
 
-    const config = await getOrCreateAuthConfig(db);
+    const secret = await resolveSessionSecret(db, context.env);
     const cookie = await createSessionCookie(
       context.request,
-      config.session_secret,
+      secret,
       memberId,
       displayName,
       {
@@ -249,6 +358,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
         email,
         familyId: family.id,
         role,
+        sessionVersion: 1,
       }
     );
 
@@ -270,9 +380,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       { 'Set-Cookie': cookie }
     );
   } catch (err) {
-    return jsonResponse(
-      { error: err instanceof Error ? err.message : 'Gagal masuk dengan Google.' },
-      500
-    );
+    console.error('[auth/google] error:', err);
+    return jsonResponse({ error: 'Gagal memproses login Google. Coba beberapa saat lagi.' }, 500);
   }
 };

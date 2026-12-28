@@ -1,6 +1,7 @@
 import { generateRegistrationOptions } from '@simplewebauthn/server';
 import type { AuthenticatorTransport } from '@simplewebauthn/server';
 import {
+  enforceSameOriginMutation,
   ensureAuthTables,
   getRpConfig,
   jsonResponse,
@@ -12,24 +13,30 @@ import {
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
 export const onRequestPost = async (context: PagesContext): Promise<Response> => {
+  const csrfErr = enforceSameOriginMutation(context.request);
+  if (csrfErr) return csrfErr;
+
   const db = context.env?.DB;
   if (!db) return jsonResponse({ error: 'Database belum terhubung.' }, 503);
 
-  const sessionRes = await verifySession(context.request, db);
-  if (!sessionRes.valid) {
-    return jsonResponse({ error: 'Silakan masuk dengan PIN terlebih dahulu sebelum mendaftarkan Sidik Jari / Face ID.' }, 401);
+  const sessionRes = await verifySession(context.request, db, context.env);
+  if (!sessionRes.valid || !sessionRes.session.memberId) {
+    return jsonResponse(
+      { error: 'Silakan masuk terlebih dahulu sebelum mendaftarkan Sidik Jari / Face ID.' },
+      401
+    );
   }
 
   try {
     await ensureAuthTables(db);
     const body = (await context.request.json().catch(() => ({}))) as {
-      memberId?: string;
-      memberName?: string;
       promotion?: boolean;
     };
 
-    const memberId = (body.memberId && body.memberId.trim()) || sessionRes.session.memberId || 'mem-raka';
-    const memberName = (body.memberName && body.memberName.trim()) || sessionRes.session.memberName || 'Keluarga';
+    // Security fix (AF-02): strictly bind passkey registration to the authenticated session identity
+    const memberId = sessionRes.session.memberId;
+    const memberName = sessionRes.session.memberName || 'Anggota Keluarga';
+    const sessionOwnerKey = sessionRes.session.userId ?? memberId;
     const isPromotion = Boolean(body.promotion);
 
     const existingRes = await db
@@ -48,7 +55,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       return { id: row.id, transports };
     });
 
-    const { rpID, rpName } = getRpConfig(context.request);
+    const { rpID, rpName } = getRpConfig(context.request, context.env);
     const userID = new TextEncoder().encode(`artha:${memberId}`);
 
     const options = await generateRegistrationOptions({
@@ -67,22 +74,19 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       },
     });
 
-    // Clean expired challenges and persist this challenge
     const now = Date.now();
     await db.prepare('DELETE FROM auth_challenges WHERE expires_at < ?').bind(now).run();
     await db
       .prepare(
-        `INSERT INTO auth_challenges (challenge, type, member_id, member_name, expected_uv, expires_at)
-         VALUES (?, 'register', ?, ?, 'preferred', ?)`
+        `INSERT INTO auth_challenges (challenge, type, member_id, member_name, session_user_id, expected_uv, expires_at)
+         VALUES (?, 'register', ?, ?, ?, 'preferred', ?)`
       )
-      .bind(options.challenge, memberId, memberName, now + CHALLENGE_TTL_MS)
+      .bind(options.challenge, memberId, memberName, sessionOwnerKey, now + CHALLENGE_TTL_MS)
       .run();
 
     return jsonResponse(options);
   } catch (err) {
-    return jsonResponse(
-      { error: err instanceof Error ? err.message : 'Gagal menyiapkan pendaftaran passkey.' },
-      500
-    );
+    console.error('[passkey/register-options] error:', err);
+    return jsonResponse({ error: 'Gagal menyiapkan pendaftaran passkey.' }, 500);
   }
 };

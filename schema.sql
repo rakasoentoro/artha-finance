@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS auth_challenges (
   type TEXT NOT NULL,
   member_id TEXT,
   member_name TEXT,
+  session_user_id TEXT,
   expected_uv TEXT NOT NULL DEFAULT 'preferred',
   expires_at INTEGER NOT NULL
 );
@@ -41,10 +42,13 @@ CREATE TABLE IF NOT EXISTS passkey_credentials (
   last_used_at INTEGER
 );
 
+CREATE INDEX IF NOT EXISTS idx_passkey_member_id ON passkey_credentials(member_id);
+
 CREATE TABLE IF NOT EXISTS login_attempts (
   ip_key TEXT PRIMARY KEY,
   failed_count INTEGER NOT NULL DEFAULT 0,
-  locked_until INTEGER NOT NULL DEFAULT 0
+  locked_until INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS families (
@@ -68,9 +72,11 @@ CREATE TABLE IF NOT EXISTS users (
   family_id TEXT NOT NULL,
   member_id TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'owner',
+  session_version INTEGER NOT NULL DEFAULT 1,
+  email_verified INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_family_id ON users(family_id);
-
+CREATE INDEX IF NOT EXISTS idx_users_member_id ON users(member_id);

@@ -2,18 +2,24 @@ import {
   checkRateLimitByKey,
   clearFailedAttemptsByKey,
   createSessionCookie,
+  enforceSameOriginMutation,
   ensureAuthTables,
-  getOrCreateAuthConfig,
+  getClientIp,
   isValidEmail,
   jsonResponse,
   normalizeEmail,
+  performDummyVerify,
   recordFailedAttemptByKey,
+  resolveSessionSecret,
   verifyPasswordHash,
   type PagesContext,
   type UserRow,
 } from '../../lib/auth';
 
 export const onRequestPost = async (context: PagesContext): Promise<Response> => {
+  const csrfErr = enforceSameOriginMutation(context.request);
+  if (csrfErr) return csrfErr;
+
   const db = context.env?.DB;
   if (!db) return jsonResponse({ error: 'Database belum terhubung.' }, 503);
 
@@ -29,17 +35,23 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
     }
 
     const password = typeof body?.password === 'string' ? body.password : '';
-    if (!password) {
+    if (!password || password.length > 128) {
       return jsonResponse({ error: 'Masukkan kata sandi Anda.' }, 400);
     }
 
     const email = normalizeEmail(body.email);
-    const ip = context.request.headers.get('CF-Connecting-IP') ?? 'unknown';
-    const rateKey = `email:${ip}:${email}`;
+    const ip = getClientIp(context.request);
+    const ipRateKey = `email:ip:${ip}`;
+    const acctRateKey = `email:acct:${email}`;
 
-    const limit = await checkRateLimitByKey(rateKey, db);
-    if (!limit.allowed) {
-      const mins = Math.max(1, Math.ceil((limit.retryAfterSec ?? 60) / 60));
+    const [ipLimit, acctLimit] = await Promise.all([
+      checkRateLimitByKey(ipRateKey, db),
+      checkRateLimitByKey(acctRateKey, db),
+    ]);
+
+    if (!ipLimit.allowed || !acctLimit.allowed) {
+      const waitSec = Math.max(ipLimit.retryAfterSec ?? 0, acctLimit.retryAfterSec ?? 60);
+      const mins = Math.max(1, Math.ceil(waitSec / 60));
       return jsonResponse(
         { error: `Terlalu banyak percobaan login salah. Coba lagi dalam ${mins} menit.` },
         429
@@ -52,13 +64,26 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       .first<UserRow>();
 
     if (!user) {
-      await recordFailedAttemptByKey(rateKey, db);
+      await performDummyVerify(password, context.env?.AUTH_PEPPER);
+      await Promise.all([
+        recordFailedAttemptByKey(ipRateKey, db, { maxAttempts: 12 }),
+        recordFailedAttemptByKey(acctRateKey, db, { maxAttempts: 6 }),
+      ]);
       return jsonResponse({ error: 'Email atau kata sandi tidak cocok.' }, 401);
     }
 
-    const valid = await verifyPasswordHash(password, user.password_hash, user.password_salt);
+    const valid = await verifyPasswordHash(
+      password,
+      user.password_hash,
+      user.password_salt,
+      context.env?.AUTH_PEPPER
+    );
+
     if (!valid) {
-      const remaining = await recordFailedAttemptByKey(rateKey, db);
+      const [, remaining] = await Promise.all([
+        recordFailedAttemptByKey(ipRateKey, db, { maxAttempts: 12 }),
+        recordFailedAttemptByKey(acctRateKey, db, { maxAttempts: 6 }),
+      ]);
       return jsonResponse(
         {
           error:
@@ -70,13 +95,13 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       );
     }
 
-    await clearFailedAttemptsByKey(rateKey, db);
+    await clearFailedAttemptsByKey(acctRateKey, db);
 
-    const config = await getOrCreateAuthConfig(db);
+    const secret = await resolveSessionSecret(db, context.env);
     const role = user.role === 'member' ? 'member' : 'owner';
     const cookie = await createSessionCookie(
       context.request,
-      config.session_secret,
+      secret,
       user.member_id,
       user.name,
       {
@@ -84,6 +109,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
         email: user.email,
         familyId: user.family_id,
         role,
+        sessionVersion: user.session_version ?? 1,
       }
     );
 
@@ -102,9 +128,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       { 'Set-Cookie': cookie }
     );
   } catch (err) {
-    return jsonResponse(
-      { error: err instanceof Error ? err.message : 'Gagal masuk dengan email.' },
-      500
-    );
+    console.error('[auth/login-email] error:', err);
+    return jsonResponse({ error: 'Gagal masuk dengan email. Coba beberapa saat lagi.' }, 500);
   }
 };

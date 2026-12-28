@@ -14,13 +14,15 @@ const SPREADSHEET_HEADERS = [
   'Catatan',
 ] as const;
 
-/** Neutralize spreadsheet formula injection (=, +, -, @, tab, CR at start of cell) */
-function sanitizeCellForSpreadsheet(value: string): string {
-  const trimmed = value ?? '';
-  if (/^[=+\-@\t\r]/.test(trimmed)) {
-    return `'${trimmed}`;
+/**
+ * Neutralize spreadsheet formula injection (=, +, -, @, |, tab, CR, LF, including leading whitespace).
+ */
+export function sanitizeCellForSpreadsheet(value: string): string {
+  const raw = String(value ?? '');
+  if (/^[\s]*[=+\-@|]/.test(raw) || /^[\t\r\n]/.test(raw)) {
+    return `'${raw}`;
   }
-  return trimmed;
+  return raw;
 }
 
 function escapeCSV(val: string): string {
@@ -35,12 +37,13 @@ function escapeTSV(val: string): string {
   return sanitizeCellForSpreadsheet(val).replace(/[\t\r\n]+/g, ' ');
 }
 
-function buildRows(state: FinanceState): string[][] {
+function buildRows(state: FinanceState, subset?: Transaction[]): string[][] {
   const catMap = new Map(state.categories.map((c) => [c.id, c.name]));
   const accMap = new Map(state.accounts.map((a) => [a.id, a.name]));
   const memMap = new Map(state.members.map((m) => [m.id, m.name]));
+  const list = subset ?? state.transactions;
 
-  return state.transactions.map((tx) => [
+  return list.map((tx) => [
     tx.date,
     tx.type === 'income' ? 'Pemasukan' : tx.type === 'expense' ? 'Pengeluaran' : 'Transfer',
     tx.description,
@@ -55,8 +58,11 @@ function buildRows(state: FinanceState): string[][] {
 }
 
 /** Export transactions as UTF-8 BOM CSV directly compatible with Excel & Google Sheets */
-export function exportTransactionsToSpreadsheetCSV(state: FinanceState): string {
-  const rows = buildRows(state);
+export function exportTransactionsToSpreadsheetCSV(
+  state: FinanceState,
+  subset?: Transaction[]
+): string {
+  const rows = buildRows(state, subset);
   const body = [SPREADSHEET_HEADERS as unknown as string[], ...rows]
     .map((r) => r.map(escapeCSV).join(','))
     .join('\r\n');
@@ -75,8 +81,30 @@ export function exportTransactionsToTSV(state: FinanceState): string {
 export function exportSpreadsheetTemplateCSV(): string {
   const today = getTodayYMD();
   const sampleRows = [
-    [today, 'Pengeluaran', 'Belanja Bulanan', 'Supermarket', 'Makanan & Minuman', '', 'Bank Utama', '', '250000', 'Contoh pengeluaran'],
-    [today, 'Pemasukan', 'Gaji Bulanan', 'Perusahaan', 'Gaji', '', 'Bank Utama', '', '5000000', 'Contoh pemasukan'],
+    [
+      today,
+      'Pengeluaran',
+      'Belanja Bulanan',
+      'Supermarket',
+      'Makanan & Minuman',
+      '',
+      'Bank Utama',
+      '',
+      '250000',
+      'Contoh pengeluaran',
+    ],
+    [
+      today,
+      'Pemasukan',
+      'Gaji Bulanan',
+      'Perusahaan',
+      'Gaji',
+      '',
+      'Bank Utama',
+      '',
+      '5000000',
+      'Contoh pemasukan',
+    ],
   ];
   const body = [SPREADSHEET_HEADERS as unknown as string[], ...sampleRows]
     .map((r) => r.map(escapeCSV).join(','))
@@ -158,36 +186,47 @@ function parseDelimitedText(rawText: string): string[][] {
   return rows;
 }
 
+export function isValidCalendarYMD(ymd: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return false;
+  const [y, m, d] = ymd.split('-').map(Number);
+  if (y < 1970 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
 function normalizeDate(raw: string): string {
-  const clean = raw.replace(/^'/, '').trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
+  const clean = raw.replace(/^'+/, '').trim();
+  if (isValidCalendarYMD(clean)) return clean;
+
   // DD/MM/YYYY or DD-MM-YYYY
   const dmy = clean.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (dmy) {
     const d = dmy[1].padStart(2, '0');
     const m = dmy[2].padStart(2, '0');
     const y = dmy[3];
-    return `${y}-${m}-${d}`;
+    const candidate = `${y}-${m}-${d}`;
+    if (isValidCalendarYMD(candidate)) return candidate;
   }
   return getTodayYMD();
 }
 
 function normalizeType(raw: string): TransactionType {
-  const lower = raw.replace(/^'/, '').trim().toLowerCase();
+  const lower = raw.replace(/^'+/, '').trim().toLowerCase();
   if (lower.includes('masuk') || lower === 'income' || lower === 'in') return 'income';
   if (lower.includes('transfer') || lower === 'pindah') return 'transfer';
   return 'expense';
 }
 
-function normalizeAmount(raw: string): number {
-  const clean = raw.replace(/^'/, '').trim();
-  // Remove currency symbols and thousand separators, keep digits
+function normalizeAmount(raw: string, allowDecimals = false): number {
+  const clean = raw.replace(/^'+/, '').trim();
   const digits = clean.replace(/[^\d.,-]/g, '');
   if (!digits) return 0;
-  // If format looks like 1.500.000 or 1,500,000 -> strip separators
+
+  // Strip thousand separators (e.g. 1.500.000 or 1,500,000) and normalize decimal separator
   const normalized = digits.replace(/[.,](?=\d{3}(?:\D|$))/g, '').replace(',', '.');
   const num = Math.abs(Number(normalized));
-  return Number.isFinite(num) ? Math.round(num) : 0;
+  if (!Number.isFinite(num) || num <= 0 || num > 1_000_000_000_000) return 0;
+  return allowDecimals ? Math.round((num + Number.EPSILON) * 100) / 100 : Math.round(num);
 }
 
 export interface SpreadsheetImportResult {
@@ -229,6 +268,7 @@ export function parseSpreadsheetTransactions(
     state.categories.find((c) => c.type === 'expense')?.id ?? state.categories[0]?.id ?? 'cat-other';
   const defaultIncomeCatId =
     state.categories.find((c) => c.type === 'income')?.id ?? state.categories[0]?.id ?? 'cat-salary';
+  const allowDecimals = state.settings.currency !== 'IDR';
 
   const transactions: Omit<Transaction, 'id' | 'createdAt'>[] = [];
   let skipped = 0;
@@ -236,50 +276,56 @@ export function parseSpreadsheetTransactions(
   const limit = Math.min(rows.length, MAX_IMPORT_ROWS + 1);
   for (let i = 1; i < limit; i++) {
     const r = rows[i];
-    const amount = normalizeAmount(r[colAmount] ?? '');
-    const description = (r[colDesc] ?? '').replace(/^'/, '').trim();
+    const amount = normalizeAmount(r[colAmount] ?? '', allowDecimals);
+    const description = (r[colDesc] ?? '').replace(/^'+/, '').trim().slice(0, 160);
 
-    if (amount <= 0 && !description) {
+    // Fix AF-11: skip any row whose amount is <= 0 or non-numeric rather than coercing to Rp 1
+    if (amount <= 0) {
       skipped++;
       continue;
     }
 
     const type = normalizeType(r[colType] ?? 'expense');
     const date = normalizeDate(r[colDate] ?? '');
-    const merchant = (r[colMerchant] ?? '').replace(/^'/, '').trim() || undefined;
-    const notes = (r[colNotes] ?? '').replace(/^'/, '').trim() || undefined;
+    const merchant = (r[colMerchant] ?? '').replace(/^'+/, '').trim().slice(0, 80) || undefined;
+    const notes = (r[colNotes] ?? '').replace(/^'+/, '').trim().slice(0, 240) || undefined;
 
-    const catName = (r[colCat] ?? '').replace(/^'/, '').trim().toLowerCase();
+    const catName = (r[colCat] ?? '').replace(/^'+/, '').trim().toLowerCase();
     const matchedCat = state.categories.find((c) => c.name.toLowerCase() === catName);
     const categoryId =
       type === 'transfer'
-        ? 'transfer'
+        ? 'cat-saving-alloc'
         : matchedCat?.id ?? (type === 'income' ? defaultIncomeCatId : defaultExpenseCatId);
 
-    const accName = (r[colAcc] ?? '').replace(/^'/, '').trim().toLowerCase();
+    const accName = (r[colAcc] ?? '').replace(/^'+/, '').trim().toLowerCase();
     const matchedAcc = state.accounts.find((a) => a.name.toLowerCase() === accName);
     const accountId = matchedAcc?.id ?? defaultAccountId;
 
-    const toAccName = (r[colToAcc] ?? '').replace(/^'/, '').trim().toLowerCase();
+    const toAccName = (r[colToAcc] ?? '').replace(/^'+/, '').trim().toLowerCase();
     const matchedToAcc = toAccName
-      ? state.accounts.find((a) => a.name.toLowerCase() === toAccName)
+      ? state.accounts.find((a) => a.name.toLowerCase() === toAccName && a.id !== accountId)
       : undefined;
 
-    const memName = (r[colMem] ?? '').replace(/^'/, '').trim().toLowerCase();
+    if (type === 'transfer' && !matchedToAcc) {
+      skipped++;
+      continue;
+    }
+
+    const memName = (r[colMem] ?? '').replace(/^'+/, '').trim().toLowerCase();
     const matchedMem = memName
       ? state.members.find((m) => m.name.toLowerCase() === memName)
       : undefined;
 
     transactions.push({
       type,
-      amount: Math.max(1, amount),
+      amount,
       date,
       description: description || 'Transaksi Impor Spreadsheet',
       merchant,
       categoryId,
       accountId,
       toAccountId: type === 'transfer' ? matchedToAcc?.id : undefined,
-      memberId: matchedMem?.id ?? defaultMemberId,
+      memberId: matchedMem?.id ?? matchedAcc?.ownerMemberId ?? defaultMemberId,
       notes,
     });
   }
