@@ -258,11 +258,15 @@ function ArthaWorkspace() {
   const groups: ('Utama' | 'Perencanaan' | 'Sistem')[] = ['Utama', 'Perencanaan', 'Sistem'];
 
   useEffect(() => {
+    if (cloudSession.checking || (cloudSession.cloudSyncAvailable && !cloudSession.authorized)) {
+      document.title = 'Artha — Keuangan Pribadi & Keluarga';
+      return;
+    }
     document.title =
       activeNav === 'overview'
         ? 'Artha — Keuangan Pribadi & Keluarga'
         : `${currentMeta.label} — Artha`;
-  }, [activeNav, currentMeta.label]);
+  }, [activeNav, currentMeta.label, cloudSession.checking, cloudSession.cloudSyncAvailable, cloudSession.authorized]);
 
   const renderSidebarNav = () => (
     <>

@@ -1,6 +1,6 @@
 // Artha Web App Service Worker
 // Security-first caching: NEVER cache /api/* responses or sensitive user data.
-const CACHE_NAME = 'artha-shell-v2';
+const CACHE_NAME = 'artha-shell-v3';
 const APP_SHELL = [
   '/',
   '/theme-init.js',
