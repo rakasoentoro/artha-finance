@@ -24,6 +24,7 @@ import { useFinance } from '../context/FinanceContext';
 import { compressReceiptImage } from '../utils/image';
 import { parseReceiptText, type ReceiptLineItem } from '../utils/receiptParser';
 import { formatCurrency, getAccountBalance, getTodayYMD } from '../utils/format';
+import type { TransactionCelebrationPayload } from './motion/TransactionSuccessOverlay';
 
 export type { ReceiptLineItem };
 
@@ -44,6 +45,7 @@ interface ReceiptScannerModalProps {
   open: boolean;
   onClose: () => void;
   onApply?: (prefill: ReceiptPrefill) => void;
+  onTransactionSaved?: (payload: Omit<TransactionCelebrationPayload, 'id'>) => void;
 }
 
 type ScannerStage = 'camera' | 'scanning' | 'review';
@@ -236,7 +238,7 @@ function SlideToSaveControl({
   );
 }
 
-export function ReceiptScannerModal({ open, onClose }: ReceiptScannerModalProps) {
+export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: ReceiptScannerModalProps) {
   const { state, addTransaction } = useFinance();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -775,13 +777,15 @@ export function ReceiptScannerModal({ open, onClose }: ReceiptScannerModalProps)
     }
 
     saveTimerRef.current = window.setTimeout(() => {
+      const resolvedCategoryId = categoryId || expenseCategories[0]?.id || 'cat-shopping';
+      const pickedCategory = expenseCategories.find((c) => c.id === resolvedCategoryId);
       addTransaction({
         type: 'expense',
         amount: parsedAmount,
         date: date || getTodayYMD(),
         description: txDesc,
         merchant: cleanMerchant || undefined,
-        categoryId: categoryId || expenseCategories[0]?.id || 'cat-shopping',
+        categoryId: resolvedCategoryId,
         accountId: pickedAccount.id,
         memberId: pickedAccount.ownerMemberId ?? state.settings.activeMemberId,
         notes: noteParts.length > 0 ? noteParts.join(' · ') : undefined,
@@ -789,6 +793,15 @@ export function ReceiptScannerModal({ open, onClose }: ReceiptScannerModalProps)
       });
       saveTimerRef.current = null;
       onClose();
+      onTransactionSaved?.({
+        type: 'expense',
+        amount: parsedAmount,
+        currency: state.settings.currency,
+        merchantOrSource: cleanMerchant || txDesc,
+        accountName: pickedAccount.name,
+        categoryName: pickedCategory?.name,
+        source: 'scan',
+      });
     }, 420);
 
     return true;
@@ -808,6 +821,7 @@ export function ReceiptScannerModal({ open, onClose }: ReceiptScannerModalProps)
     scanSource,
     addTransaction,
     onClose,
+    onTransactionSaved,
   ]);
 
   const merchantHintText = `${merchant} ${description}`;

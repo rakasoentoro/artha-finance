@@ -13,6 +13,7 @@ import { useFinance } from '../context/FinanceContext';
 import { detectBrandKey } from '../data/brandCatalog';
 import type { Transaction, TransactionType } from '../types/finance';
 import type { ReceiptPrefill } from './ReceiptScannerModal';
+import type { TransactionCelebrationPayload } from './motion/TransactionSuccessOverlay';
 import { formatCurrency, getAccountBalance, getTodayYMD } from '../utils/format';
 
 interface TransactionModalProps {
@@ -23,6 +24,7 @@ interface TransactionModalProps {
   defaultAccountId?: string;
   prefill?: ReceiptPrefill | null;
   onOpenScanner?: () => void;
+  onTransactionSaved?: (payload: Omit<TransactionCelebrationPayload, 'id'>) => void;
 }
 
 const QUICK_AMOUNTS_IDR = [50000, 100000, 250000, 500000, 1000000];
@@ -34,6 +36,7 @@ function TransactionFormBody({
   defaultAccountId,
   prefill,
   onOpenScanner,
+  onTransactionSaved,
 }: Omit<TransactionModalProps, 'open'>) {
   const { state, addTransaction, updateTransaction } = useFinance();
 
@@ -119,10 +122,23 @@ function TransactionFormBody({
 
     if (editing) {
       updateTransaction(editing.id, payload);
+      onClose();
     } else {
       addTransaction(payload);
+      onClose();
+      if (type === 'income' || type === 'expense') {
+        const selectedCat = state.categories.find((c) => c.id === categoryId);
+        onTransactionSaved?.({
+          type,
+          amount: parsedAmount,
+          currency: state.settings.currency,
+          merchantOrSource: merchant.trim() || description.trim() || selectedCat?.name,
+          accountName: pickedAcc?.name,
+          categoryName: selectedCat?.name,
+          source: prefill?.receiptNote ? 'scan' : 'manual',
+        });
+      }
     }
-    onClose();
   };
 
   const formatAccountOption = (aId: string) => {
@@ -406,6 +422,7 @@ export function TransactionModal({
   defaultAccountId,
   prefill,
   onOpenScanner,
+  onTransactionSaved,
 }: TransactionModalProps) {
   return (
     <ModalDialog
@@ -421,6 +438,7 @@ export function TransactionModal({
         defaultAccountId={defaultAccountId}
         prefill={prefill}
         onOpenScanner={onOpenScanner}
+        onTransactionSaved={onTransactionSaved}
       />
     </ModalDialog>
   );

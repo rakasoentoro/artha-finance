@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
 import {
   Bell,
@@ -42,6 +42,10 @@ import { MandatoryPinSetupModal } from './components/MandatoryPinSetupModal';
 import { AppLockScreen } from './components/AppLockScreen';
 import { UserAvatar } from './components/UserAvatar';
 import { ArthaMascot } from './components/mascot/ArthaMascot';
+import {
+  TransactionSuccessOverlay,
+  type TransactionCelebrationPayload,
+} from './components/motion/TransactionSuccessOverlay';
 
 interface NavMeta {
   id: NavSection;
@@ -153,9 +157,17 @@ function ArthaWorkspace() {
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [celebration, setCelebration] = useState<TransactionCelebrationPayload | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [passkeyPromoVisible, setPasskeyPromoVisible] = useState(false);
   const [passkeyPromoBusy, setPasskeyPromoBusy] = useState(false);
+
+  const triggerCelebration = useCallback((payload: Omit<TransactionCelebrationPayload, 'id'>) => {
+    setCelebration({
+      ...payload,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    });
+  }, []);
 
   const drawerRef = useRef<HTMLDialogElement>(null);
 
@@ -227,7 +239,7 @@ function ArthaWorkspace() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (txModalOpen || scannerOpen || drawerOpen || isLocked || setupStep !== 'idle') return;
+      if (txModalOpen || scannerOpen || celebration || drawerOpen || isLocked || setupStep !== 'idle') return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key.toLowerCase() === 'n') {
@@ -240,7 +252,7 @@ function ArthaWorkspace() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [txModalOpen, scannerOpen, drawerOpen, isLocked, setupStep]);
+  }, [txModalOpen, scannerOpen, celebration, drawerOpen, isLocked, setupStep]);
 
   const handleNavigate = (section: NavSection, filterCategoryId?: string) => {
     setTxCategoryPreset(filterCategoryId ?? 'all');
@@ -728,6 +740,7 @@ function ArthaWorkspace() {
           setTxModalOpen(false);
           setScannerOpen(true);
         }}
+        onTransactionSaved={triggerCelebration}
       />
 
       {/* Receipt Scanner Modal (Camera / Gallery) */}
@@ -737,6 +750,7 @@ function ArthaWorkspace() {
         onApply={(prefill) => {
           openNewTx(prefill.type ?? 'expense', undefined, prefill);
         }}
+        onTransactionSaved={triggerCelebration}
       />
 
       {/* Transaction Receipt Modal (Warm Stone — Pin 1 Screen 3) */}
@@ -744,6 +758,12 @@ function ArthaWorkspace() {
         transaction={receiptTx}
         onClose={() => setReceiptTx(null)}
         onEdit={openEditTx}
+      />
+
+      {/* Full-screen Dual Celebration Motion Overlay (Income vs Expense) */}
+      <TransactionSuccessOverlay
+        payload={celebration}
+        onDismiss={() => setCelebration(null)}
       />
 
       {/* Mandatory 6-digit PIN setup & optional biometric enrollment */}
