@@ -17,6 +17,12 @@ import { createEmptyState, createSeedState, DEFAULT_MEMBERS } from '../data/seed
 import { advanceDueDate, getTodayYMD } from '../utils/format';
 import { signOutFirebaseAuth } from '../utils/firebaseAuth';
 import { clearPersistedLockState, clearUserLockRecord } from '../utils/appLock';
+import {
+  SHARED_POOL_MEMBER_ID,
+  ensureSharedKasInState,
+  getSharedMemberIds,
+  isSharedAccount,
+} from '../utils/sharedKas';
 
 const STORAGE_KEY = 'artha-finance-family-v3';
 const THEME_KEY = 'artha-color-scheme';
@@ -113,9 +119,13 @@ function mergeById<T extends { id: string }>(serverItems: T[], localItems: T[]):
 }
 
 function mergeConcurrentStates(serverState: FinanceState, localState: FinanceState): FinanceState {
+  const mergedMembers = mergeById(serverState.members, localState.members);
+  const mergedAccounts = mergeById(serverState.accounts, localState.accounts);
+  const ensured = ensureSharedKasInState(mergedMembers, mergedAccounts);
+
   return {
-    members: mergeById(serverState.members, localState.members),
-    accounts: mergeById(serverState.accounts, localState.accounts),
+    members: ensured.members,
+    accounts: ensured.accounts,
     categories: mergeById(serverState.categories, localState.categories),
     transactions: sortTransactionsDesc(mergeById(serverState.transactions, localState.transactions)),
     budgets: mergeById(serverState.budgets, localState.budgets),
@@ -129,19 +139,28 @@ function mergeConcurrentStates(serverState: FinanceState, localState: FinanceSta
   };
 }
 
-// oxlint-disable-next-line react/only-export-components
-export function normalizeFinanceState(raw: Partial<FinanceState>): FinanceState {
+function normalizeFinanceStateWithMeta(raw: Partial<FinanceState>): {
+  state: FinanceState;
+  sharedKasMutated: boolean;
+} {
   const fallback = createSeedState();
-  const members: FamilyMember[] =
+  const rawMembers: FamilyMember[] =
     Array.isArray(raw.members) && raw.members.length > 0 ? raw.members : DEFAULT_MEMBERS;
-  const fallbackMemberId = members[0]?.id ?? 'mem-raka';
+  const fallbackMemberId =
+    rawMembers.find((m) => !m.isSharedPool && m.id !== SHARED_POOL_MEMBER_ID)?.id ??
+    rawMembers[0]?.id ??
+    'mem-raka';
 
-  const accounts: Account[] = Array.isArray(raw.accounts)
+  const rawAccounts: Account[] = Array.isArray(raw.accounts)
     ? raw.accounts.map((acc) => ({
         ...acc,
         ownerMemberId: acc.ownerMemberId || fallbackMemberId,
       }))
     : fallback.accounts;
+
+  const ensured = ensureSharedKasInState(rawMembers, rawAccounts);
+  const members = ensured.members;
+  const accounts = ensured.accounts;
 
   const accountOwnerMap = new Map(accounts.map((a) => [a.id, a.ownerMemberId]));
 
@@ -160,15 +179,23 @@ export function normalizeFinanceState(raw: Partial<FinanceState>): FinanceState 
   };
 
   return {
-    members,
-    accounts,
-    categories: Array.isArray(raw.categories) && raw.categories.length > 0 ? raw.categories : fallback.categories,
-    transactions,
-    budgets: Array.isArray(raw.budgets) ? raw.budgets : fallback.budgets,
-    goals: Array.isArray(raw.goals) ? raw.goals : fallback.goals,
-    recurring: Array.isArray(raw.recurring) ? raw.recurring : fallback.recurring,
-    settings,
+    state: {
+      members,
+      accounts,
+      categories: Array.isArray(raw.categories) && raw.categories.length > 0 ? raw.categories : fallback.categories,
+      transactions,
+      budgets: Array.isArray(raw.budgets) ? raw.budgets : fallback.budgets,
+      goals: Array.isArray(raw.goals) ? raw.goals : fallback.goals,
+      recurring: Array.isArray(raw.recurring) ? raw.recurring : fallback.recurring,
+      settings,
+    },
+    sharedKasMutated: ensured.changed,
   };
+}
+
+// oxlint-disable-next-line react/only-export-components
+export function normalizeFinanceState(raw: Partial<FinanceState>): FinanceState {
+  return normalizeFinanceStateWithMeta(raw).state;
 }
 
 function loadInitialState(): FinanceState {
@@ -534,8 +561,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       cloudReadyRef.current = true;
 
       if (payload.initialized && payload.state) {
-        const normalized = normalizeFinanceState(payload.state);
-        let changed = false;
+        const { state: normalized, sharedKasMutated } = normalizeFinanceStateWithMeta(payload.state);
+        let changed = sharedKasMutated;
 
         // Sync connected account avatars into family members
         const connectedList = me.family?.connectedAccounts ?? [];
@@ -816,6 +843,22 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const deleteMember = useCallback(
     (id: string, options?: DeleteMemberOptions) => {
+      const targetMember = state.members.find((m) => m.id === id);
+      const isTargetShared = Boolean(
+        targetMember && (targetMember.isSharedPool || targetMember.id === SHARED_POOL_MEMBER_ID)
+      );
+      const sharedCount = state.members.filter(
+        (m) => Boolean(m.isSharedPool) || m.id === SHARED_POOL_MEMBER_ID
+      ).length;
+      if (isTargetShared && sharedCount <= 1) {
+        pushToast({
+          title: 'Kas Bersama tidak dapat dihapus',
+          description: 'Dompet Kas Bersama Keluarga diperlukan agar fitur kas bersama tetap aktif.',
+          variant: 'warning',
+        });
+        return false;
+      }
+
       if (state.members.length <= 1) {
         pushToast({
           title: 'Tidak dapat menghapus',
@@ -876,7 +919,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       pushToast({ title: 'Anggota keluarga dihapus', variant: 'warning' });
       return true;
     },
-    [state.members.length, state.accounts, pushToast]
+    [state.members, state.accounts, pushToast]
   );
 
   // Transactions
@@ -1012,10 +1055,29 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   // Accounts
   const addAccount = useCallback(
     (acc: Omit<Account, 'id'>) => {
-      setState((prev) => ({
-        ...prev,
-        accounts: [...prev.accounts, { ...acc, id: makeId('acc') }],
-      }));
+      setState((prev) => {
+        const sharedIds = getSharedMemberIds(prev.members);
+        const primarySharedId =
+          prev.members.find((m) => sharedIds.has(m.id))?.id ?? SHARED_POOL_MEMBER_ID;
+        const isShared = Boolean(acc.isShared) || sharedIds.has(acc.ownerMemberId);
+        const nextOwnerMemberId = isShared
+          ? sharedIds.has(acc.ownerMemberId)
+            ? acc.ownerMemberId
+            : primarySharedId
+          : acc.ownerMemberId;
+        return {
+          ...prev,
+          accounts: [
+            ...prev.accounts,
+            {
+              ...acc,
+              ownerMemberId: nextOwnerMemberId,
+              isShared: isShared ? true : undefined,
+              id: makeId('acc'),
+            },
+          ],
+        };
+      });
       pushToast({ title: 'Rekening / dompet ditambahkan', description: acc.name, variant: 'success' });
     },
     [pushToast]
@@ -1023,10 +1085,48 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const updateAccount = useCallback(
     (id: string, patch: Partial<Omit<Account, 'id'>>) => {
-      setState((prev) => ({
-        ...prev,
-        accounts: prev.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)),
-      }));
+      setState((prev) => {
+        const sharedIds = getSharedMemberIds(prev.members);
+        const primarySharedId =
+          prev.members.find((m) => sharedIds.has(m.id))?.id ?? SHARED_POOL_MEMBER_ID;
+        const sharedCount = prev.accounts.filter((a) => isSharedAccount(a, sharedIds)).length;
+
+        return {
+          ...prev,
+          accounts: prev.accounts.map((a) => {
+            if (a.id !== id) return a;
+            const currentlyShared = isSharedAccount(a, sharedIds);
+            const isSoleShared = currentlyShared && sharedCount <= 1;
+
+            let nextOwnerMemberId = patch.ownerMemberId ?? a.ownerMemberId;
+            let nextIsShared: boolean | undefined = currentlyShared ? true : undefined;
+
+            if (isSoleShared) {
+              // Keep the last Kas Bersama wallet owned by a shared pool member
+              nextOwnerMemberId = sharedIds.has(nextOwnerMemberId)
+                ? nextOwnerMemberId
+                : a.ownerMemberId;
+              nextIsShared = true;
+            } else if (patch.isShared === true) {
+              nextOwnerMemberId = sharedIds.has(nextOwnerMemberId)
+                ? nextOwnerMemberId
+                : primarySharedId;
+              nextIsShared = true;
+            } else if (patch.ownerMemberId !== undefined) {
+              nextIsShared = sharedIds.has(patch.ownerMemberId) ? true : undefined;
+            } else if (patch.isShared === false) {
+              nextIsShared = undefined;
+            }
+
+            return {
+              ...a,
+              ...patch,
+              ownerMemberId: nextOwnerMemberId,
+              isShared: nextIsShared,
+            };
+          }),
+        };
+      });
       pushToast({ title: 'Rekening / dompet diperbarui', variant: 'info' });
     },
     [pushToast]
@@ -1034,6 +1134,20 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const deleteAccount = useCallback(
     (id: string, options?: DeleteAccountOptions) => {
+      const target = state.accounts.find((a) => a.id === id);
+      if (target) {
+        const sharedIds = getSharedMemberIds(state.members);
+        const sharedCount = state.accounts.filter((a) => isSharedAccount(a, sharedIds)).length;
+        if (isSharedAccount(target, sharedIds) && sharedCount <= 1) {
+          pushToast({
+            title: 'Kas Bersama Keluarga tidak dapat dihapus',
+            description: 'Minimal satu dompet Kas Bersama harus tetap tersedia.',
+            variant: 'warning',
+          });
+          return false;
+        }
+      }
+
       const used = state.transactions.some((t) => t.accountId === id || t.toAccountId === id);
       if (used && !options?.forceDeleteTransactions) {
         pushToast({
@@ -1053,7 +1167,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       pushToast({ title: 'Rekening / dompet dihapus', variant: 'warning' });
       return true;
     },
-    [state.transactions, pushToast]
+    [state.accounts, state.members, state.transactions, pushToast]
   );
 
   // Budgets

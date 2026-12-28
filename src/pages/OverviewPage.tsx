@@ -20,7 +20,7 @@ import {
   Wallet,
 } from '@phosphor-icons/react';
 import { useFinance } from '../context/FinanceContext';
-import type { NavSection, Transaction } from '../types/finance';
+import type { NavSection, NewTransactionModalOptions, Transaction } from '../types/finance';
 import {
   computeMonthlySeries,
   daysUntil,
@@ -33,6 +33,11 @@ import {
   getShortFirstName,
   getTodayYMD,
 } from '../utils/format';
+import {
+  getPrimarySharedKasAccount,
+  getSharedMemberIds,
+  isSharedAccount,
+} from '../utils/sharedKas';
 import { CashflowChart } from '../components/CashflowChart';
 import { CategoryIcon } from '../components/IconResolver';
 import { BrandLogo } from '../components/BrandLogo';
@@ -46,7 +51,11 @@ interface OverviewPageProps {
   onNavigate: (section: NavSection, filterCategoryId?: string) => void;
   onEditTransaction: (tx: Transaction) => void;
   onViewReceipt: (tx: Transaction) => void;
-  onNewTransaction: (type?: 'income' | 'expense' | 'transfer', accountId?: string) => void;
+  onNewTransaction: (
+    type?: 'income' | 'expense' | 'transfer',
+    accountId?: string,
+    options?: NewTransactionModalOptions
+  ) => void;
   onOpenScanner: () => void;
 }
 
@@ -134,13 +143,12 @@ export function OverviewPage({
   );
 
   // Separate Personal Member Balances vs Shared Pool ("Kas Bersama") — Item 7
-  const { sharedMembers, personalMembers } = useMemo(() => {
-    const shared = state.members.filter((m) => m.isSharedPool);
-    const personal = state.members.filter((m) => !m.isSharedPool);
-    return { sharedMembers: shared, personalMembers: personal };
-  }, [state.members]);
+  const sharedMemberIds = useMemo(() => getSharedMemberIds(state.members), [state.members]);
 
-  const sharedMemberIds = useMemo(() => new Set(sharedMembers.map((m) => m.id)), [sharedMembers]);
+  const personalMembers = useMemo(
+    () => state.members.filter((m) => !sharedMemberIds.has(m.id)),
+    [state.members, sharedMemberIds]
+  );
 
   const { totalPersonal, totalShared, totalAll } = useMemo(() => {
     let personal = 0;
@@ -148,7 +156,7 @@ export function OverviewPage({
     for (const acc of state.accounts) {
       if (!acc.includeInNetWorth) continue;
       const bal = getAccountBalance(acc, state.transactions);
-      if (sharedMemberIds.has(acc.ownerMemberId)) {
+      if (isSharedAccount(acc, sharedMemberIds)) {
         shared += bal;
       } else {
         personal += bal;
@@ -157,19 +165,21 @@ export function OverviewPage({
     return { totalPersonal: personal, totalShared: shared, totalAll: personal + shared };
   }, [state.accounts, state.transactions, sharedMemberIds]);
 
-  const sharedAccounts = useMemo(
-    () => state.accounts.filter((a) => sharedMemberIds.has(a.ownerMemberId)),
-    [state.accounts, sharedMemberIds]
+  const primarySharedAccount = useMemo(
+    () => getPrimarySharedKasAccount(state.accounts, state.members),
+    [state.accounts, state.members]
   );
 
   // Per-member personal balance ONLY (strictly excludes Kas Bersama)
   const personalSummaries = useMemo(() => {
     return personalMembers.map((member) => {
-      const owned = state.accounts.filter((a) => a.ownerMemberId === member.id);
+      const owned = state.accounts.filter(
+        (a) => !isSharedAccount(a, sharedMemberIds) && a.ownerMemberId === member.id
+      );
       const balance = owned.reduce((sum, acc) => sum + getAccountBalance(acc, state.transactions), 0);
       return { member, walletCount: owned.length, balance };
     });
-  }, [personalMembers, state.accounts, state.transactions]);
+  }, [personalMembers, state.accounts, state.transactions, sharedMemberIds]);
 
   // Client-side daily logging streak from state.transactions
   const { streak, hasTodayTx } = useMemo(() => {
@@ -279,7 +289,6 @@ export function OverviewPage({
 
   const recentTransactions = state.transactions.slice(0, 6);
   const firstName = getShortFirstName(cloudSession.user?.name ?? activeMember?.name);
-  const firstSharedAccId = sharedAccounts[0]?.id;
   const [greeting] = useState(() => getTimeGreeting(new Date().getHours()));
 
   return (
@@ -596,7 +605,14 @@ export function OverviewPage({
             <button
               type="button"
               className="btn btn-sm ov-kas-btn-primary"
-              onClick={() => onNewTransaction('transfer')}
+              onClick={() =>
+                onNewTransaction('transfer', undefined, {
+                  toAccountId: primarySharedAccount?.id,
+                  lockToAccount: true,
+                  sourceAccountsFilter: 'personal',
+                  defaultDescription: 'Setor ke Kas Bersama',
+                })
+              }
             >
               <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
               Setor ke Kas
@@ -604,7 +620,7 @@ export function OverviewPage({
             <button
               type="button"
               className="btn btn-sm ov-kas-btn-soft"
-              onClick={() => onNewTransaction('expense', firstSharedAccId)}
+              onClick={() => onNewTransaction('expense', primarySharedAccount?.id)}
             >
               Belanja dari Kas
             </button>

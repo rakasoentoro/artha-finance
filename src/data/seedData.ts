@@ -1,4 +1,9 @@
 import type { Category, FamilyMember, FinanceState, Transaction } from '../types/finance';
+import {
+  SHARED_POOL_MEMBER_ID,
+  createDefaultSharedKasAccount,
+  createDefaultSharedMember,
+} from '../utils/sharedKas';
 
 export const DEFAULT_MEMBERS: FamilyMember[] = [
   {
@@ -510,6 +515,7 @@ export function createSeedState(): FinanceState {
         lastFour: 'RDPU',
         color: '#059669',
         includeInNetWorth: true,
+        isShared: true,
       },
       {
         id: 'acc-cash',
@@ -520,6 +526,7 @@ export function createSeedState(): FinanceState {
         initialBalance: 2150000,
         color: '#64748B',
         includeInNetWorth: true,
+        isShared: true,
       },
       {
         id: 'acc-cc',
@@ -662,21 +669,9 @@ export function createEmptyState(): FinanceState {
   return {
     members: [
       { id: 'mem-owner', name: 'Pemilik', roleLabel: 'Pemilik', color: '#3F6F7D' },
-      { id: 'mem-shared', name: 'Kas Bersama', roleLabel: 'Dana Keluarga', color: '#059669', isSharedPool: true },
+      createDefaultSharedMember(),
     ],
-    accounts: [
-      {
-        id: 'acc-cash-1',
-        name: 'Kas Bersama Keluarga',
-        institution: 'Kas Bersama',
-        type: 'cash',
-        brandKey: 'cash',
-        ownerMemberId: 'mem-shared',
-        initialBalance: 0,
-        color: '#3F6F7D',
-        includeInNetWorth: true,
-      },
-    ],
+    accounts: [createDefaultSharedKasAccount(SHARED_POOL_MEMBER_ID)],
     categories: DEFAULT_CATEGORIES,
     transactions: [],
     budgets: [],

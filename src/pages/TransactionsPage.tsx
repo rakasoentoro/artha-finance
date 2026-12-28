@@ -149,8 +149,9 @@ export function TransactionsPage({
       if (q) {
         const catName = catMap.get(tx.categoryId)?.name.toLowerCase() ?? '';
         const accName = accMap.get(tx.accountId)?.name.toLowerCase() ?? '';
+        const toAccName = tx.toAccountId ? (accMap.get(tx.toAccountId)?.name.toLowerCase() ?? '') : '';
         const memName = effectiveMemberId ? (memberMap.get(effectiveMemberId)?.name.toLowerCase() ?? '') : '';
-        const hay = `${tx.description} ${tx.merchant ?? ''} ${tx.notes ?? ''} ${catName} ${accName} ${memName}`.toLowerCase();
+        const hay = `${tx.description} ${tx.merchant ?? ''} ${tx.notes ?? ''} ${catName} ${accName} ${toAccName} ${memName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;

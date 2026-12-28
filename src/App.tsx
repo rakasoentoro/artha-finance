@@ -22,7 +22,12 @@ import {
 } from '@phosphor-icons/react';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
 import { AppLockProvider, useAppLock } from './context/AppLockContext';
-import type { NavSection, Transaction, TransactionType } from './types/finance';
+import type {
+  NavSection,
+  NewTransactionModalOptions,
+  Transaction,
+  TransactionType,
+} from './types/finance';
 import { daysUntil, formatCurrency, getAccountBalance, getShortFirstName } from './utils/format';
 import { OverviewPage } from './pages/OverviewPage';
 import { TransactionsPage } from './pages/TransactionsPage';
@@ -153,6 +158,9 @@ function ArthaWorkspace() {
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txModalType, setTxModalType] = useState<TransactionType>('expense');
   const [txModalAccount, setTxModalAccount] = useState<string | undefined>(undefined);
+  const [txModalOptions, setTxModalOptions] = useState<NewTransactionModalOptions | undefined>(
+    undefined
+  );
   const [txPrefill, setTxPrefill] = useState<ReceiptPrefill | null>(null);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
@@ -240,6 +248,8 @@ function ArthaWorkspace() {
         setEditingTx(null);
         setTxModalType('expense');
         setTxModalAccount(undefined);
+        setTxModalOptions(undefined);
+        setTxPrefill(null);
         setTxModalOpen(true);
       }
     };
@@ -254,10 +264,16 @@ function ArthaWorkspace() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  const openNewTx = (type: TransactionType = 'expense', accountId?: string, prefill?: ReceiptPrefill) => {
+  const openNewTx = (
+    type: TransactionType = 'expense',
+    accountId?: string,
+    prefill?: ReceiptPrefill,
+    options?: NewTransactionModalOptions
+  ) => {
     setEditingTx(null);
     setTxModalType(type);
     setTxModalAccount(accountId);
+    setTxModalOptions(options);
     setTxPrefill(prefill ?? null);
     setTxModalOpen(true);
   };
@@ -266,6 +282,7 @@ function ArthaWorkspace() {
     setEditingTx(tx);
     setTxModalType(tx.type);
     setTxModalAccount(tx.accountId);
+    setTxModalOptions(undefined);
     setTxPrefill(null);
     setTxModalOpen(true);
   };
@@ -635,7 +652,7 @@ function ArthaWorkspace() {
               onNavigate={handleNavigate}
               onEditTransaction={openEditTx}
               onViewReceipt={setReceiptTx}
-              onNewTransaction={(t, accId) => openNewTx(t, accId)}
+              onNewTransaction={(t, accId, opts) => openNewTx(t, accId, undefined, opts)}
               onOpenScanner={() => setScannerOpen(true)}
             />
           )}
@@ -724,11 +741,16 @@ function ArthaWorkspace() {
         onClose={() => {
           setTxModalOpen(false);
           setEditingTx(null);
+          setTxModalOptions(undefined);
           setTxPrefill(null);
         }}
         editing={editingTx}
         defaultType={txModalType}
         defaultAccountId={txModalAccount}
+        defaultToAccountId={txModalOptions?.toAccountId}
+        lockToAccount={txModalOptions?.lockToAccount}
+        sourceAccountsFilter={txModalOptions?.sourceAccountsFilter}
+        defaultDescription={txModalOptions?.defaultDescription}
         prefill={txPrefill}
         onOpenScanner={() => {
           setTxModalOpen(false);

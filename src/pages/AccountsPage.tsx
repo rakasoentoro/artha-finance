@@ -7,6 +7,7 @@ import {
   inferBrandDefaultAccountType,
 } from '../data/brandCatalog';
 import { formatCurrency, getAccountBalance } from '../utils/format';
+import { getSharedMemberIds, isSharedAccount } from '../utils/sharedKas';
 import { ACCOUNT_TYPE_LABELS } from '../components/IconResolver';
 import { BankCardVisual } from '../components/BankCardVisual';
 import { BrandLogo } from '../components/BrandLogo';
@@ -45,6 +46,11 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
   const [submitted, setSubmitted] = useState(false);
 
   const memberMap = useMemo(() => new Map(state.members.map((m) => [m.id, m])), [state.members]);
+  const sharedMemberIds = useMemo(() => getSharedMemberIds(state.members), [state.members]);
+  const sharedAccountsCount = useMemo(
+    () => state.accounts.filter((a) => isSharedAccount(a, sharedMemberIds)).length,
+    [state.accounts, sharedMemberIds]
+  );
 
   const enriched = useMemo(() => {
     return state.accounts.map((acc) => ({
@@ -130,6 +136,8 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
     const parsedLimit = typeof creditLimit === 'number' && creditLimit > 0 ? creditLimit : undefined;
     const finalOwner = ownerMemberId || state.members[0]?.id || 'mem-shared';
 
+    const isSharedFlag = sharedMemberIds.has(finalOwner) ? true : undefined;
+
     if (editing) {
       const currentLive = getAccountBalance(editing, state.transactions);
       const delta = parsedBal - currentLive;
@@ -145,6 +153,7 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
         lastFour,
         hideNumberByDefault,
         color,
+        isShared: isSharedFlag,
       });
     } else {
       addAccount({
@@ -160,6 +169,7 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
         hideNumberByDefault,
         color,
         includeInNetWorth: true,
+        isShared: isSharedFlag,
       });
     }
     setModalOpen(false);
@@ -298,20 +308,24 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
         </div>
       ) : (
         <section className="ar-cards-grid" aria-label="Daftar Kartu Rekening dan E-Wallet">
-          {visibleAccounts.map((acc) => (
-            <BankCardVisual
-              key={acc.id}
-              account={acc}
-              balance={acc.balance}
-              owner={acc.owner}
-              currency={currency}
-              privacyMode={privacyMode}
-              onTransfer={() => onQuickTransfer(acc.id)}
-              onEdit={() => openEdit(acc)}
-              onDelete={() => setConfirmDelete(acc)}
-              onCopySuccess={(msg) => pushToast({ title: msg, variant: 'success' })}
-            />
-          ))}
+          {visibleAccounts.map((acc) => {
+            const isSoleShared =
+              isSharedAccount(acc, sharedMemberIds) && sharedAccountsCount <= 1;
+            return (
+              <BankCardVisual
+                key={acc.id}
+                account={acc}
+                balance={acc.balance}
+                owner={acc.owner}
+                currency={currency}
+                privacyMode={privacyMode}
+                onTransfer={() => onQuickTransfer(acc.id)}
+                onEdit={() => openEdit(acc)}
+                onDelete={isSoleShared ? undefined : () => setConfirmDelete(acc)}
+                onCopySuccess={(msg) => pushToast({ title: msg, variant: 'success' })}
+              />
+            );
+          })}
         </section>
       )}
 
@@ -391,18 +405,35 @@ export function AccountsPage({ onQuickTransfer }: AccountsPageProps) {
 
               <div className="field">
                 <label htmlFor="acc-owner" className="field-label">Pemilik</label>
-                <select
-                  id="acc-owner"
-                  className="select"
-                  value={ownerMemberId}
-                  onChange={(e) => setOwnerMemberId(e.target.value)}
-                >
-                  {state.members.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.roleLabel})
-                    </option>
-                  ))}
-                </select>
+                {(() => {
+                  const isEditingSoleShared = Boolean(
+                    editing &&
+                      isSharedAccount(editing, sharedMemberIds) &&
+                      sharedAccountsCount <= 1
+                  );
+                  return (
+                    <>
+                      <select
+                        id="acc-owner"
+                        className="select"
+                        value={ownerMemberId}
+                        disabled={isEditingSoleShared}
+                        onChange={(e) => setOwnerMemberId(e.target.value)}
+                      >
+                        {state.members.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} ({m.roleLabel})
+                          </option>
+                        ))}
+                      </select>
+                      {isEditingSoleShared && (
+                        <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                          Pemilik terkunci agar Kas Bersama Keluarga tetap aktif.
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </div>
 

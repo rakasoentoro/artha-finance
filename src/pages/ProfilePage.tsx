@@ -22,6 +22,7 @@ import {
 import { useFinance } from '../context/FinanceContext';
 import type { FamilyMember, NavSection } from '../types/finance';
 import { compressImageToDataUrl } from '../utils/image';
+import { getSharedMemberIds } from '../utils/sharedKas';
 import {
   canPromptInstall,
   isIosDevice,
@@ -755,57 +756,64 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
         </div>
 
         <ul style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {state.members.map((m) => {
-            const ownedCount = state.accounts.filter((a) => a.ownerMemberId === m.id).length;
-            return (
-              <li
-                key={m.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  padding: '11px 14px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-subtle)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                  <UserAvatar name={m.name} avatarUrl={m.avatarUrl} color={m.color} size={36} />
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
-                      {m.name}{' '}
-                      <span className="badge badge-neutral" style={{ marginInlineStart: 6 }}>
-                        {m.roleLabel}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                      {m.email ? m.email : m.isSharedPool ? 'Dana bersama seluruh anggota' : `${ownedCount} rekening terhubung`}
+          {(() => {
+            const sharedMemberIds = getSharedMemberIds(state.members);
+            return state.members.map((m) => {
+              const ownedCount = state.accounts.filter((a) => a.ownerMemberId === m.id).length;
+              const isSoleSharedMember =
+                sharedMemberIds.has(m.id) && sharedMemberIds.size <= 1;
+              return (
+                <li
+                  key={m.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    padding: '11px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--bg-subtle)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                    <UserAvatar name={m.name} avatarUrl={m.avatarUrl} color={m.color} size={36} />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
+                        {m.name}{' '}
+                        <span className="badge badge-neutral" style={{ marginInlineStart: 6 }}>
+                          {m.roleLabel}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                        {m.email ? m.email : m.isSharedPool ? 'Dana bersama seluruh anggota' : `${ownedCount} rekening terhubung`}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div style={{ display: 'inline-flex', gap: 4 }}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-icon-sm"
-                    onClick={() => openEditMember(m)}
-                    aria-label={`Edit profil ${m.name}`}
-                  >
-                    <PencilSimple size={15} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger-ghost btn-icon-sm"
-                    onClick={() => setConfirmDeleteMember(m)}
-                    aria-label={`Hapus anggota ${m.name}`}
-                  >
-                    <Trash size={15} aria-hidden="true" />
-                  </button>
-                </div>
-              </li>
-            );
-          })}
+                  <div style={{ display: 'inline-flex', gap: 4 }}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon-sm"
+                      onClick={() => openEditMember(m)}
+                      aria-label={`Edit profil ${m.name}`}
+                    >
+                      <PencilSimple size={15} aria-hidden="true" />
+                    </button>
+                    {!isSoleSharedMember && (
+                      <button
+                        type="button"
+                        className="btn btn-danger-ghost btn-icon-sm"
+                        onClick={() => setConfirmDeleteMember(m)}
+                        aria-label={`Hapus anggota ${m.name}`}
+                      >
+                        <Trash size={15} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            });
+          })()}
         </ul>
       </section>
 

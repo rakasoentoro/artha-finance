@@ -44,9 +44,11 @@ export function BankCardVisual({
     ? hideNumber
       ? maskAccountNumber(rawNumber)
       : formatAccountNumber(rawNumber)
-    : account.type === 'cash'
-      ? 'Kas Fisik / Tunai'
-      : 'Belum diisi';
+    : account.isShared
+      ? 'Kantong Kas Bersama'
+      : account.type === 'cash'
+        ? 'Kas Fisik / Tunai'
+        : 'Belum diisi';
 
   const handleCopy = async () => {
     if (!account.accountNumber) return;

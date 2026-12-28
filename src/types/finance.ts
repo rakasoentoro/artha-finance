@@ -59,6 +59,8 @@ export interface Account {
   hideNumberByDefault?: boolean;
   color: string;
   includeInNetWorth: boolean;
+  /** Marks this wallet/account as part of the family's shared pool ("Kas Bersama") */
+  isShared?: boolean;
 }
 
 export interface Transaction {
@@ -203,4 +205,11 @@ export interface ToastMessage {
   description?: string;
   variant: 'success' | 'info' | 'warning' | 'error';
   undoAction?: () => void;
+}
+
+export interface NewTransactionModalOptions {
+  toAccountId?: string;
+  lockToAccount?: boolean;
+  sourceAccountsFilter?: 'all' | 'personal';
+  defaultDescription?: string;
 }

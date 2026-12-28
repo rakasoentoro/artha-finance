@@ -3,6 +3,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   ArrowsLeftRight,
+  LockSimple,
   Scan,
   WarningCircle,
 } from '@phosphor-icons/react';
@@ -15,6 +16,7 @@ import type { Transaction, TransactionType } from '../types/finance';
 import type { ReceiptPrefill } from './ReceiptScannerModal';
 import type { TransactionCelebrationPayload } from './motion/TransactionSuccessOverlay';
 import { formatCurrency, getAccountBalance, getTodayYMD } from '../utils/format';
+import { getPersonalAccounts, getSharedMemberIds, isSharedAccount } from '../utils/sharedKas';
 
 interface TransactionModalProps {
   open: boolean;
@@ -22,6 +24,10 @@ interface TransactionModalProps {
   editing?: Transaction | null;
   defaultType?: TransactionType;
   defaultAccountId?: string;
+  defaultToAccountId?: string;
+  lockToAccount?: boolean;
+  sourceAccountsFilter?: 'all' | 'personal';
+  defaultDescription?: string;
   prefill?: ReceiptPrefill | null;
   onOpenScanner?: () => void;
   onTransactionSaved?: (payload: Omit<TransactionCelebrationPayload, 'id'>) => void;
@@ -34,22 +40,51 @@ function TransactionFormBody({
   editing,
   defaultType = 'expense',
   defaultAccountId,
+  defaultToAccountId,
+  lockToAccount = false,
+  sourceAccountsFilter = 'all',
+  defaultDescription,
   prefill,
   onOpenScanner,
   onTransactionSaved,
 }: Omit<TransactionModalProps, 'open'>) {
   const { state, addTransaction, updateTransaction } = useFinance();
 
+  const sharedMemberIds = getSharedMemberIds(state.members);
+  const personalAccounts = getPersonalAccounts(state.accounts, state.members);
+  const hasDefaultToAccount = Boolean(
+    defaultToAccountId && state.accounts.some((a) => a.id === defaultToAccountId)
+  );
+  const isKasDepositMode = !editing && lockToAccount && hasDefaultToAccount;
+  const isPersonalSourceOnly = !editing && sourceAccountsFilter === 'personal';
+
   const initialType: TransactionType = editing
     ? editing.type
-    : (prefill?.type ?? defaultType);
+    : isKasDepositMode
+      ? 'transfer'
+      : (prefill?.type ?? defaultType);
+
   const activeMemberAcc = state.accounts.find((a) => a.ownerMemberId === state.settings.activeMemberId);
+  const activePersonalAcc = personalAccounts.find(
+    (a) => a.ownerMemberId === state.settings.activeMemberId
+  );
+
   const initialAccount = editing
     ? editing.accountId
-    : defaultAccountId || activeMemberAcc?.id || state.accounts[0]?.id || '';
+    : initialType === 'transfer' && isPersonalSourceOnly
+      ? (defaultAccountId && personalAccounts.some((a) => a.id === defaultAccountId)
+          ? defaultAccountId
+          : activePersonalAcc?.id || personalAccounts[0]?.id || '')
+      : (defaultAccountId && state.accounts.some((a) => a.id === defaultAccountId)
+          ? defaultAccountId
+          : activeMemberAcc?.id || state.accounts[0]?.id || '');
+
   const initialToAccount = editing
-    ? (editing.toAccountId ?? state.accounts.find((a) => a.id !== initialAccount)?.id ?? initialAccount)
-    : (state.accounts.find((a) => a.id !== initialAccount)?.id ?? initialAccount);
+    ? (editing.toAccountId ?? state.accounts.find((a) => a.id !== initialAccount)?.id ?? '')
+    : hasDefaultToAccount && defaultToAccountId
+      ? defaultToAccountId
+      : (state.accounts.find((a) => a.id !== initialAccount)?.id ?? '');
+
   const initialCategory = editing
     ? editing.categoryId
     : (prefill?.categoryId ??
@@ -62,7 +97,7 @@ function TransactionFormBody({
   );
   const [date, setDate] = useState(editing ? editing.date : (prefill?.date ?? getTodayYMD()));
   const [description, setDescription] = useState(
-    editing ? editing.description : (prefill?.description ?? '')
+    editing ? editing.description : (prefill?.description ?? defaultDescription ?? '')
   );
   const [merchant, setMerchant] = useState(editing?.merchant ?? prefill?.merchant ?? '');
   const [categoryId, setCategoryId] = useState(initialCategory);
@@ -77,19 +112,35 @@ function TransactionFormBody({
     type === 'income' ? c.type === 'income' : c.type === 'expense'
   );
 
+  const isToAccountLocked = isKasDepositMode && type === 'transfer';
+  const effectiveToAccountId =
+    isToAccountLocked && defaultToAccountId ? defaultToAccountId : toAccountId;
+  const transferSourceAccounts =
+    isPersonalSourceOnly && type === 'transfer' ? personalAccounts : state.accounts;
+  const noPersonalSourceAvailable =
+    isPersonalSourceOnly && type === 'transfer' && transferSourceAccounts.length === 0;
+
   const handleTypeSwitch = (nextType: TransactionType) => {
+    if (isKasDepositMode && nextType !== 'transfer') return;
     setType(nextType);
-    if (nextType !== 'transfer') {
-      const matchingCat = state.categories.find((c) => c.type === nextType);
-      if (matchingCat) setCategoryId(matchingCat.id);
+    if (nextType === 'transfer') {
+      if (!toAccountId || toAccountId === accountId) {
+        setToAccountId(state.accounts.find((a) => a.id !== accountId)?.id ?? '');
+      }
+      return;
     }
+    const matchingCat = state.categories.find((c) => c.type === nextType);
+    if (matchingCat) setCategoryId(matchingCat.id);
   };
 
   const parsedAmount = typeof amount === 'number' ? amount : 0;
-  const sameTransferAccounts = type === 'transfer' && accountId === toAccountId;
+  const sourceExists = state.accounts.some((a) => a.id === accountId);
+  const destExists = state.accounts.some((a) => a.id === effectiveToAccountId);
+  const sameTransferAccounts =
+    type === 'transfer' && Boolean(accountId) && accountId === effectiveToAccountId;
   const amountInvalid = submitted && (!Number.isFinite(parsedAmount) || parsedAmount <= 0);
   const descInvalid = submitted && description.trim().length === 0;
-  const transferInvalid = submitted && sameTransferAccounts;
+  const transferInvalid = submitted && (sameTransferAccounts || !destExists);
 
   const detectedBrand = detectBrandKey(`${merchant} ${description}`);
 
@@ -99,7 +150,10 @@ function TransactionFormBody({
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || !description.trim()) {
       return;
     }
-    if (type === 'transfer' && (!toAccountId || accountId === toAccountId)) {
+    if (!accountId || !sourceExists) {
+      return;
+    }
+    if (type === 'transfer' && (!effectiveToAccountId || !destExists || accountId === effectiveToAccountId)) {
       return;
     }
 
@@ -113,7 +167,7 @@ function TransactionFormBody({
       merchant: type === 'transfer' ? undefined : merchant.trim() || undefined,
       categoryId: type === 'transfer' ? 'cat-saving-alloc' : categoryId,
       accountId,
-      toAccountId: type === 'transfer' ? toAccountId : undefined,
+      toAccountId: type === 'transfer' ? effectiveToAccountId : undefined,
       // Single source of truth: member attribution is derived automatically from the chosen account
       memberId: pickedAcc?.ownerMemberId ?? state.settings.activeMemberId,
       notes: notes.trim() || undefined,
@@ -144,9 +198,18 @@ function TransactionFormBody({
   const formatAccountOption = (aId: string) => {
     const a = state.accounts.find((x) => x.id === aId);
     if (!a) return '';
-    const bal = getAccountBalance(a, state.transactions);
+    const bal = formatCurrency(
+      getAccountBalance(a, state.transactions),
+      state.settings.currency,
+      state.settings.privacyMode
+    );
+    if (isSharedAccount(a, sharedMemberIds)) {
+      return a.name.toLowerCase().includes('kas bersama')
+        ? `${a.name} (${bal})`
+        : `${a.name} · Kas Bersama (${bal})`;
+    }
     const owner = memberNameMap.get(a.ownerMemberId) ?? 'Keluarga';
-    return `${a.name} · ${owner.split(' ')[0]} (${formatCurrency(bal, state.settings.currency, state.settings.privacyMode)})`;
+    return `${a.name} · ${owner.split(' ')[0]} (${bal})`;
   };
 
   return (
@@ -181,6 +244,7 @@ function TransactionFormBody({
               className="segmented-btn"
               style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
               aria-pressed={type === 'expense'}
+              disabled={isKasDepositMode}
               onClick={() => handleTypeSwitch('expense')}
             >
               <ArrowUpRight size={14} weight="bold" aria-hidden="true" />
@@ -191,6 +255,7 @@ function TransactionFormBody({
               className="segmented-btn"
               style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
               aria-pressed={type === 'income'}
+              disabled={isKasDepositMode}
               onClick={() => handleTypeSwitch('income')}
             >
               <ArrowDownLeft size={14} weight="bold" aria-hidden="true" />
@@ -294,14 +359,38 @@ function TransactionFormBody({
                 id="tx-acc-from"
                 className="select"
                 value={accountId}
+                disabled={noPersonalSourceAvailable}
                 onChange={(e) => setAccountId(e.target.value)}
               >
-                {state.accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {formatAccountOption(a.id)}
-                  </option>
-                ))}
+                {noPersonalSourceAvailable ? (
+                  <option value="">Belum ada rekening pribadi</option>
+                ) : (
+                  transferSourceAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {formatAccountOption(a.id)}
+                    </option>
+                  ))
+                )}
               </select>
+              {noPersonalSourceAvailable ? (
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    fontSize: '0.74rem',
+                    color: 'var(--accent-rose)',
+                    marginTop: 4,
+                  }}
+                >
+                  <WarningCircle size={13} weight="fill" aria-hidden="true" />
+                  <span>Tambahkan rekening pribadi terlebih dahulu di menu Dompet &amp; Rekening.</span>
+                </div>
+              ) : isPersonalSourceOnly ? (
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                  Hanya menampilkan rekening pribadi anggota.
+                </div>
+              ) : null}
             </div>
             <div className="field">
               <label htmlFor="tx-acc-to" className="field-label">
@@ -310,17 +399,41 @@ function TransactionFormBody({
               <select
                 id="tx-acc-to"
                 className="select"
-                value={toAccountId}
+                value={effectiveToAccountId}
+                disabled={isToAccountLocked}
+                aria-readonly={isToAccountLocked ? 'true' : undefined}
                 onChange={(e) => setToAccountId(e.target.value)}
                 aria-invalid={transferInvalid ? 'true' : 'false'}
                 aria-describedby={transferInvalid ? 'tx-transfer-err' : undefined}
               >
-                {state.accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {formatAccountOption(a.id)}
+                {isToAccountLocked ? (
+                  <option value={effectiveToAccountId}>
+                    {formatAccountOption(effectiveToAccountId)}
                   </option>
-                ))}
+                ) : (
+                  state.accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {formatAccountOption(a.id)}
+                    </option>
+                  ))
+                )}
               </select>
+              {isToAccountLocked && (
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    fontSize: '0.74rem',
+                    fontWeight: 600,
+                    color: 'var(--accent-emerald-text)',
+                    marginTop: 4,
+                  }}
+                >
+                  <LockSimple size={13} weight="fill" aria-hidden="true" />
+                  <span>Terkunci ke Kas Bersama Keluarga</span>
+                </div>
+              )}
               <div id="tx-transfer-err" className="error-msg">
                 <WarningCircle size={15} weight="fill" aria-hidden="true" />
                 <span>Rekening tujuan harus berbeda dari asal.</span>
@@ -406,7 +519,11 @@ function TransactionFormBody({
         <button type="button" className="btn btn-secondary" onClick={onClose}>
           Batal
         </button>
-        <button type="submit" className="btn btn-primary" disabled={state.accounts.length === 0}>
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={state.accounts.length === 0 || noPersonalSourceAvailable}
+        >
           {editing ? 'Simpan Perubahan' : 'Simpan Transaksi'}
         </button>
       </div>
@@ -420,22 +537,32 @@ export function TransactionModal({
   editing,
   defaultType = 'expense',
   defaultAccountId,
+  defaultToAccountId,
+  lockToAccount = false,
+  sourceAccountsFilter = 'all',
+  defaultDescription,
   prefill,
   onOpenScanner,
   onTransactionSaved,
 }: TransactionModalProps) {
+  const modalTitle = editing
+    ? 'Edit Transaksi'
+    : lockToAccount && defaultToAccountId
+      ? 'Setor ke Kas Bersama'
+      : 'Catat Transaksi';
+
   return (
-    <ModalDialog
-      open={open}
-      onClose={onClose}
-      title={editing ? 'Edit Transaksi' : 'Catat Transaksi'}
-    >
+    <ModalDialog open={open} onClose={onClose} title={modalTitle}>
       <TransactionFormBody
-        key={`${editing?.id ?? 'new'}-${defaultType}-${defaultAccountId ?? ''}-${prefill?.amount ?? ''}-${prefill?.merchant ?? ''}`}
+        key={`${editing?.id ?? 'new'}-${defaultType}-${defaultAccountId ?? ''}-${defaultToAccountId ?? ''}-${lockToAccount ? '1' : '0'}-${sourceAccountsFilter}-${defaultDescription ?? ''}-${prefill?.amount ?? ''}-${prefill?.merchant ?? ''}`}
         onClose={onClose}
         editing={editing}
         defaultType={defaultType}
         defaultAccountId={defaultAccountId}
+        defaultToAccountId={defaultToAccountId}
+        lockToAccount={lockToAccount}
+        sourceAccountsFilter={sourceAccountsFilter}
+        defaultDescription={defaultDescription}
         prefill={prefill}
         onOpenScanner={onOpenScanner}
         onTransactionSaved={onTransactionSaved}
