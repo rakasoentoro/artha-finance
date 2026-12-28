@@ -102,6 +102,8 @@ function SlideToSaveControl({
   const trackRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
   const startXRef = useRef(0);
+  const maxTravelRef = useRef(200);
+  const offsetRef = useRef(0);
   const [maxTravel, setMaxTravel] = useState(200);
   const [offsetPx, setOffsetPx] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -109,9 +111,41 @@ function SlideToSaveControl({
   const measureMaxTravel = useCallback(() => {
     const width = trackRef.current?.clientWidth ?? 320;
     const next = Math.max(80, width - SLIDE_THUMB_SIZE - SLIDE_PADDING * 2);
-    setMaxTravel(next);
+    maxTravelRef.current = next;
+    setMaxTravel((prev) => (prev === next ? prev : next));
     return next;
   }, []);
+
+  useEffect(() => {
+    const el = trackRef.current;
+    const applyMeasurement = () => {
+      const width = el?.clientWidth ?? 320;
+      const next = Math.max(80, width - SLIDE_THUMB_SIZE - SLIDE_PADDING * 2);
+      maxTravelRef.current = next;
+      setMaxTravel((prev) => (prev === next ? prev : next));
+      if (offsetRef.current > next) {
+        offsetRef.current = next;
+        setOffsetPx(next);
+      }
+    };
+
+    if (typeof ResizeObserver !== 'undefined' && el) {
+      const observer = new ResizeObserver(applyMeasurement);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+
+    const rafId = window.requestAnimationFrame(applyMeasurement);
+    window.addEventListener('resize', applyMeasurement);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', applyMeasurement);
+    };
+  }, []);
+
+  useEffect(() => {
+    offsetRef.current = saved ? maxTravelRef.current : 0;
+  }, [saved]);
 
   const effectiveOffset = saved ? maxTravel : offsetPx;
   const progress = saved ? 1 : Math.min(1, Math.max(0, effectiveOffset / Math.max(1, maxTravel)));
@@ -121,8 +155,10 @@ function SlideToSaveControl({
     const travel = measureMaxTravel();
     const accepted = onAttemptSave();
     if (accepted) {
+      offsetRef.current = travel;
       setOffsetPx(travel);
     } else {
+      offsetRef.current = 0;
       setOffsetPx(0);
     }
   }, [measureMaxTravel, onAttemptSave]);
@@ -132,15 +168,20 @@ function SlideToSaveControl({
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     measureMaxTravel();
     draggingRef.current = true;
-    startXRef.current = e.clientX - offsetPx;
+    startXRef.current = e.clientX - offsetRef.current;
     setDragging(true);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore unsupported/synthetic pointer capture
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!draggingRef.current || disabled || saved) return;
     const raw = e.clientX - startXRef.current;
-    const clamped = Math.min(maxTravel, Math.max(0, raw));
+    const clamped = Math.min(maxTravelRef.current, Math.max(0, raw));
+    offsetRef.current = clamped;
     setOffsetPx(clamped);
   };
 
@@ -148,13 +189,18 @@ function SlideToSaveControl({
     if (!draggingRef.current) return;
     draggingRef.current = false;
     setDragging(false);
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors on cancelled touch pointers
     }
-    const ratio = offsetPx / Math.max(1, maxTravel);
+    const ratio = offsetRef.current / Math.max(1, maxTravelRef.current);
     if (ratio >= SLIDE_THRESHOLD) {
       finishSlide();
     } else {
+      offsetRef.current = 0;
       setOffsetPx(0);
     }
   };
@@ -167,11 +213,13 @@ function SlideToSaveControl({
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
       const maxT = measureMaxTravel();
-      const next = Math.min(maxT, offsetPx + maxT * 0.25);
+      const next = Math.min(maxT, offsetRef.current + maxT * 0.25);
+      offsetRef.current = next;
       setOffsetPx(next);
       if (next / maxT >= SLIDE_THRESHOLD) finishSlide();
     } else if (e.key === 'ArrowLeft' || e.key === 'Home') {
       e.preventDefault();
+      offsetRef.current = 0;
       setOffsetPx(0);
     }
   };
@@ -219,7 +267,7 @@ function SlideToSaveControl({
         aria-disabled={disabled || saved}
         className={`slide-save-thumb${dragging ? ' is-dragging' : ''}${saved ? ' is-saved-thumb' : ''}`}
         style={{
-          transform: `translate3d(${offsetPx}px, 0, 0)`,
+          transform: `translate3d(${effectiveOffset}px, 0, 0)`,
           transition: dragging ? 'none' : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
         onPointerDown={handlePointerDown}
@@ -302,7 +350,9 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
   const [validationError, setValidationError] = useState<string | null>(null);
   const [shakeKey, setShakeKey] = useState(0);
 
-  const stopCameraStream = useCallback(() => {
+  const [prevOpen, setPrevOpen] = useState(open);
+
+  const releaseStreamTracks = useCallback(() => {
     const stream = streamRef.current;
     if (stream) {
       stream.getTracks().forEach((track) => {
@@ -320,9 +370,13 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+  }, []);
+
+  const stopCameraStream = useCallback(() => {
+    releaseStreamTracks();
     setTorchSupported(false);
     setTorchOn(false);
-  }, []);
+  }, [releaseStreamTracks]);
 
   const clearTimers = useCallback(() => {
     if (saveTimerRef.current !== null) {
@@ -335,53 +389,61 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
     }
   }, []);
 
-  const resetReviewFields = useCallback(() => {
-    setAmount('');
-    setMerchant('');
-    setDescription('');
-    setDate(getTodayYMD());
-    setDiscount(0);
-    setCategoryId(expenseCategories.find((c) => c.id === 'cat-shopping')?.id ?? expenseCategories[0]?.id ?? 'cat-shopping');
-    setSuggestedCategoryId(null);
-    setAccountId(defaultAccountId);
-    setItems([]);
-    setScanSource(null);
-    setScanError(null);
-    setScanProgress(null);
-    setScanLabel('Memindai struk...');
-    setAddingItem(false);
-    setNewItemName('');
-    setNewItemQty('1');
-    setNewItemPrice('');
-    setSaved(false);
-    setValidationError(null);
-    setPhotoZoomOpen(false);
-    setShowConfetti(false);
-  }, [defaultAccountId, expenseCategories]);
-
-  // Reset cleanly whenever scanner opens
-  useEffect(() => {
+  // Reset state cleanly on open/close transitions without cascading effect renders
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (open) {
       setStage('camera');
+      setCameraState('loading');
+      setTorchSupported(false);
+      setTorchOn(false);
       setPreviewUrl(null);
-      resetReviewFields();
+      setAmount('');
+      setMerchant('');
+      setDescription('');
+      setDate(getTodayYMD());
+      setDiscount(0);
+      setCategoryId(expenseCategories.find((c) => c.id === 'cat-shopping')?.id ?? expenseCategories[0]?.id ?? 'cat-shopping');
+      setSuggestedCategoryId(null);
+      setAccountId(defaultAccountId);
+      setItems([]);
+      setScanSource(null);
+      setScanError(null);
+      setScanProgress(null);
+      setScanLabel('Memindai struk...');
+      setAddingItem(false);
+      setNewItemName('');
+      setNewItemQty('1');
+      setNewItemPrice('');
+      setSaved(false);
+      setValidationError(null);
+      setPhotoZoomOpen(false);
+      setShowConfetti(false);
     } else {
-      scanTokenRef.current += 1;
-      clearTimers();
-      stopCameraStream();
+      setTorchSupported(false);
+      setTorchOn(false);
       setPhotoZoomOpen(false);
       setShowConfetti(false);
     }
-  }, [open, resetReviewFields, clearTimers, stopCameraStream]);
+  }
+
+  // Side-effect cleanup whenever scanner closes
+  useEffect(() => {
+    if (!open) {
+      scanTokenRef.current += 1;
+      clearTimers();
+      releaseStreamTracks();
+    }
+  }, [open, clearTimers, releaseStreamTracks]);
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
       scanTokenRef.current += 1;
       clearTimers();
-      stopCameraStream();
+      releaseStreamTracks();
     };
-  }, [clearTimers, stopCameraStream]);
+  }, [clearTimers, releaseStreamTracks]);
 
   // Native <dialog> open/close control (top layer + focus trap)
   useEffect(() => {
@@ -417,12 +479,11 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
   // Start rear camera whenever open && stage === 'camera'
   useEffect(() => {
     if (!open || stage !== 'camera') {
-      stopCameraStream();
+      releaseStreamTracks();
       return;
     }
 
     let cancelled = false;
-    setCameraState('loading');
 
     const startCamera = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -482,9 +543,9 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
 
     return () => {
       cancelled = true;
-      stopCameraStream();
+      releaseStreamTracks();
     };
-  }, [open, stage, cameraRetryKey, stopCameraStream]);
+  }, [open, stage, cameraRetryKey, releaseStreamTracks]);
 
   // Scroll the AI-selected category chip into view when entering review
   useEffect(() => {
@@ -691,6 +752,7 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
     setValidationError(null);
     setScanError(null);
     setScanProgress(null);
+    setCameraState('loading');
     setStage('camera');
     setPreviewUrl(null);
   };
@@ -935,7 +997,10 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
                   <button
                     type="button"
                     className="scanner-retry-btn"
-                    onClick={() => setCameraRetryKey((k) => k + 1)}
+                    onClick={() => {
+                      setCameraState('loading');
+                      setCameraRetryKey((k) => k + 1);
+                    }}
                   >
                     Coba Buka Kamera
                   </button>

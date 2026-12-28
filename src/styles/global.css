@@ -2582,10 +2582,13 @@ dialog.scanner-dialog::backdrop {
   position: relative;
   flex: 1;
   width: 100%;
-  height: 100dvh;
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overscroll-behavior: contain;
+  touch-action: none;
   background: #070D10;
   color: #FFFFFF;
 }
@@ -2630,7 +2633,7 @@ dialog.scanner-dialog::backdrop {
   grid-template-columns: 44px 1fr 44px;
   align-items: center;
   gap: 8px;
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px;
+  padding: calc(14px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px));
 }
 
 .scanner-topbar-title {
@@ -2896,7 +2899,7 @@ dialog.scanner-dialog::backdrop {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  padding: 16px 24px calc(24px + env(safe-area-inset-bottom, 0px));
+  padding: 16px max(24px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) max(24px, env(safe-area-inset-left, 0px));
   min-height: 118px;
 }
 
@@ -3007,12 +3010,14 @@ dialog.scanner-dialog::backdrop {
   position: relative;
   flex: 1;
   width: 100%;
-  height: 100dvh;
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg-canvas);
   color: var(--text-primary);
   overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 /* Thin Confetti Burst */
@@ -3057,7 +3062,7 @@ dialog.scanner-dialog::backdrop {
   grid-template-columns: 44px 1fr 44px;
   align-items: center;
   gap: 8px;
-  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 10px max(12px, env(safe-area-inset-left, 0px));
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -3091,10 +3096,11 @@ dialog.scanner-dialog::backdrop {
 
 .review-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 16px 16px 24px;
+  padding: 16px max(16px, env(safe-area-inset-right, 0px)) 24px max(16px, env(safe-area-inset-left, 0px));
 }
 
 .review-container {
@@ -3607,7 +3613,7 @@ dialog.scanner-dialog::backdrop {
   flex-shrink: 0;
   background: var(--bg-surface);
   border-top: 1px solid var(--border-subtle);
-  padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  padding: 12px max(16px, env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
 }
 
 .review-footer-inner {
@@ -3641,6 +3647,7 @@ dialog.scanner-dialog::backdrop {
   justify-content: center;
   user-select: none;
   -webkit-user-select: none;
+  touch-action: none;
 }
 
 .slide-save-track.is-saved {
@@ -3748,7 +3755,7 @@ dialog.scanner-dialog::backdrop {
   background: rgba(5, 10, 13, 0.94);
   display: flex;
   flex-direction: column;
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px calc(20px + env(safe-area-inset-bottom, 0px));
+  padding: calc(14px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
 }
 
 .review-lightbox-bar {
@@ -3764,6 +3771,17 @@ dialog.scanner-dialog::backdrop {
   min-height: 0;
   object-fit: contain;
   border-radius: 14px;
+}
+
+@media (max-height: 680px) {
+  .scanner-frame {
+    height: min(46dvh, 360px);
+  }
+
+  .scanner-bottombar {
+    min-height: 96px;
+    padding-top: 10px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

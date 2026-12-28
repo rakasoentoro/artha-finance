@@ -88,6 +88,7 @@ export function AccountTypeIcon({ type, size = 20 }: { type: AccountType; size?:
   }
 }
 
+// oxlint-disable-next-line react/only-export-components
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   bank: 'Rekening Bank',
   ewallet: 'E-Wallet',

@@ -159,7 +159,13 @@ function ArthaWorkspace() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [celebration, setCelebration] = useState<TransactionCelebrationPayload | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [passkeyPromoVisible, setPasskeyPromoVisible] = useState(false);
+  const [passkeyPromoDismissed, setPasskeyPromoDismissed] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('artha-passkey-promo-dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [passkeyPromoBusy, setPasskeyPromoBusy] = useState(false);
 
   const triggerCelebration = useCallback((payload: Omit<TransactionCelebrationPayload, 'id'>) => {
@@ -170,19 +176,6 @@ function ArthaWorkspace() {
   }, []);
 
   const drawerRef = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    if (!biometricSupported) {
-      setPasskeyPromoVisible(false);
-      return;
-    }
-    try {
-      const dismissed = sessionStorage.getItem('artha-passkey-promo-dismissed') === '1';
-      if (!dismissed) setPasskeyPromoVisible(true);
-    } catch {
-      setPasskeyPromoVisible(true);
-    }
-  }, [biometricSupported]);
 
   const activeMember = useMemo(
     () => state.members.find((m) => m.id === state.settings.activeMemberId) ?? state.members[0],
@@ -441,9 +434,10 @@ function ArthaWorkspace() {
     cloudSession.authorized &&
     hasPin &&
     !hasBiometric &&
+    biometricSupported &&
     !isLocked &&
     setupStep === 'idle' &&
-    passkeyPromoVisible;
+    !passkeyPromoDismissed;
 
   const handleQuickEnablePasskey = async () => {
     if (!hasPin) return;
@@ -456,7 +450,7 @@ function ArthaWorkspace() {
         }
         return;
       }
-      setPasskeyPromoVisible(false);
+      setPasskeyPromoDismissed(true);
       pushToast({
         title: 'Sidik Jari / Face ID aktif!',
         description: 'Lain kali Anda cukup 1 sentuhan jari untuk membuka kunci.',
@@ -623,7 +617,7 @@ function ArthaWorkspace() {
                   type="button"
                   className="btn btn-ghost btn-sm"
                   onClick={() => {
-                    setPasskeyPromoVisible(false);
+                    setPasskeyPromoDismissed(true);
                     try {
                       sessionStorage.setItem('artha-passkey-promo-dismissed', '1');
                     } catch {

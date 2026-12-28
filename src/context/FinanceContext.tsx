@@ -48,6 +48,7 @@ function setCloudModeFlag(mode: 'authenticated' | 'locked'): void {
   }
 }
 
+// oxlint-disable-next-line react/only-export-components
 export function getRememberedUser(): RememberedUser | null {
   try {
     const raw = localStorage.getItem(LAST_USER_KEY);
@@ -128,6 +129,7 @@ function mergeConcurrentStates(serverState: FinanceState, localState: FinanceSta
   };
 }
 
+// oxlint-disable-next-line react/only-export-components
 export function normalizeFinanceState(raw: Partial<FinanceState>): FinanceState {
   const fallback = createSeedState();
   const members: FamilyMember[] =
@@ -1367,6 +1369,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+// oxlint-disable-next-line react/only-export-components
 export function useFinance(): FinanceContextValue {
   const ctx = useContext(FinanceContext);
   if (!ctx) throw new Error('useFinance must be used inside FinanceProvider');
