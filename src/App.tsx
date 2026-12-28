@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MotionConfig, motion } from 'framer-motion';
 import {
   Bell,
   ChartBar,
@@ -12,6 +13,7 @@ import {
   Plus,
   Receipt,
   Repeat,
+  Scan,
   SquaresFour,
   Target,
   UserCircle,
@@ -39,6 +41,7 @@ import { FamilyAuthGate } from './components/FamilyAuthGate';
 import { MandatoryPinSetupModal } from './components/MandatoryPinSetupModal';
 import { AppLockScreen } from './components/AppLockScreen';
 import { UserAvatar } from './components/UserAvatar';
+import { ArthaMascot } from './components/mascot/ArthaMascot';
 
 interface NavMeta {
   id: NavSection;
@@ -290,15 +293,7 @@ function ArthaWorkspace() {
   const renderSidebarNav = () => (
     <>
       <div className="brand-lockup">
-        <div className="brand-mark" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-            <path
-              d="M4.5 19.5L10.8 4.5H13.4L19.5 19.5H16.2L14.8 16H9.2L7.8 19.5H4.5ZM10.2 13.4H13.8L12 8.7L10.2 13.4Z"
-              fill="currentColor"
-            />
-          </svg>
-          <span className="brand-mark-dot" />
-        </div>
+        <ArthaMascot mood="idle" size={40} decorative interactive />
         <div style={{ minWidth: 0 }}>
           <div className="brand-name">Artha</div>
           <div
@@ -659,7 +654,7 @@ function ArthaWorkspace() {
         </main>
       </div>
 
-      {/* Sticky Mobile Bottom Navigation Bar (Pin 1 & Pin 3) */}
+      {/* Floating Soft Pill Mobile Bottom Navigation Bar */}
       <nav className="mobile-bottom-nav" aria-label="Navigasi bawah mobile">
         <button
           type="button"
@@ -667,8 +662,8 @@ function ArthaWorkspace() {
           aria-current={activeNav === 'overview' ? 'page' : undefined}
           onClick={() => handleNavigate('overview')}
         >
-          <SquaresFour size={22} weight={activeNav === 'overview' ? 'fill' : 'regular'} aria-hidden="true" />
-          <span>Home</span>
+          <SquaresFour size={21} weight={activeNav === 'overview' ? 'fill' : 'regular'} aria-hidden="true" />
+          <span>Beranda</span>
         </button>
         <button
           type="button"
@@ -676,26 +671,30 @@ function ArthaWorkspace() {
           aria-current={activeNav === 'transactions' ? 'page' : undefined}
           onClick={() => handleNavigate('transactions')}
         >
-          <Receipt size={22} weight={activeNav === 'transactions' ? 'fill' : 'regular'} aria-hidden="true" />
+          <Receipt size={21} weight={activeNav === 'transactions' ? 'fill' : 'regular'} aria-hidden="true" />
           <span>Transaksi</span>
         </button>
+        <div className="bottom-nav-scan-slot">
+          <motion.button
+            type="button"
+            className="bottom-nav-scan-btn"
+            aria-label="Scan Nota"
+            whileTap={{ scale: 0.92 }}
+            transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+            onClick={() => setScannerOpen(true)}
+          >
+            <Scan size={24} weight="bold" aria-hidden="true" />
+          </motion.button>
+          <span className="bottom-nav-scan-label" aria-hidden="true">Scan</span>
+        </div>
         <button
           type="button"
           className="bottom-nav-btn"
           aria-current={activeNav === 'accounts' ? 'page' : undefined}
           onClick={() => handleNavigate('accounts')}
         >
-          <Wallet size={22} weight={activeNav === 'accounts' ? 'fill' : 'regular'} aria-hidden="true" />
+          <Wallet size={21} weight={activeNav === 'accounts' ? 'fill' : 'regular'} aria-hidden="true" />
           <span>Rekening</span>
-        </button>
-        <button
-          type="button"
-          className="bottom-nav-btn"
-          aria-current={activeNav === 'recurring' ? 'page' : undefined}
-          onClick={() => handleNavigate('recurring')}
-        >
-          <Repeat size={22} weight={activeNav === 'recurring' ? 'fill' : 'regular'} aria-hidden="true" />
-          <span>Tagihan</span>
         </button>
         <button
           type="button"
@@ -706,8 +705,8 @@ function ArthaWorkspace() {
           <UserAvatar
             name={cloudSession.user?.name ?? activeMember?.name ?? 'User'}
             avatarUrl={cloudSession.user?.avatarUrl ?? activeMember?.avatarUrl}
-            color={activeMember?.color ?? '#3F6F7D'}
-            size={22}
+            color={activeMember?.color ?? '#2F6673'}
+            size={21}
           />
           <span>Profil</span>
         </button>
@@ -761,10 +760,12 @@ function ArthaWorkspace() {
 
 export default function App() {
   return (
-    <FinanceProvider>
-      <AppLockProvider>
-        <ArthaWorkspace />
-      </AppLockProvider>
-    </FinanceProvider>
+    <MotionConfig reducedMotion="user">
+      <FinanceProvider>
+        <AppLockProvider>
+          <ArthaWorkspace />
+        </AppLockProvider>
+      </FinanceProvider>
+    </MotionConfig>
   );
 }

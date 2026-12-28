@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Artha Design System Tokens — Swiss Minimalist Personal Finance
+   Artha Design System Tokens — Human-Sense Warm Organic Finance
    Follows modern-web-guidance: color-scheme: light dark + light-dark()
    with @media (prefers-color-scheme: dark) fallbacks.
    ========================================================================== */
@@ -8,78 +8,93 @@
   color-scheme: light dark;
 
   /* Typography */
-  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Nunito', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Raw Light Palette (Crisp Slate-Teal & Warm Stone Accent) */
-  --l-bg-canvas: #F3F5F6;
+  /* Raw Light Palette (Warm Organic Canvas, Charcoal Ink, Golden Accent) */
+  --l-bg-canvas: #F8F7F4;
   --l-bg-surface: #FFFFFF;
-  --l-bg-subtle: #EAEFF1;
-  --l-bg-hover: #F5F8F9;
-  --l-bg-active: #DFE7EA;
-  --l-text-primary: #0C181C;
-  --l-text-secondary: #43565E;
-  --l-text-muted: #5F737B;
-  --l-border-subtle: #DEE5E8;
-  --l-border-strong: #C2CFD4;
-  --l-action-primary: #142B33;
-  --l-action-primary-hover: #1E3E49;
+  --l-bg-subtle: #F2EFE9;
+  --l-bg-hover: #F7F4EE;
+  --l-bg-active: #EAE5DC;
+  --l-text-primary: #18181B;
+  --l-text-secondary: #52525B;
+  --l-text-muted: #71717A;
+  --l-border-subtle: #EAE6DE;
+  --l-border-strong: #D6D0C5;
+  --l-action-primary: #18181B;
+  --l-action-primary-hover: #27272A;
   --l-action-primary-text: #FFFFFF;
-  --l-hero-teal: #3B6A78;
-  --l-hero-teal-deep: #2B525E;
-  --l-stone: #E6DFD6;
-  --l-stone-text: #0C181C;
-  --l-emerald: #059669;
+  --l-hero-teal: #2F6673;
+  --l-hero-teal-deep: #224C56;
+  --l-stone: #F3EDE2;
+  --l-stone-text: #18181B;
+  --l-emerald: #10B981;
+  --l-emerald-text: #047857;
   --l-emerald-soft: #ECFDF5;
-  --l-rose: #DC2626;
+  --l-coral: #F97316;
+  --l-coral-soft: #FFF4EC;
+  --l-rose: #EF4444;
   --l-rose-soft: #FEF2F2;
-  --l-amber: #B45309;
+  --l-amber: #D97706;
   --l-amber-soft: #FFFBEB;
-  --l-amber-gold: #F4BE4F;
-  --l-blue: #1D4ED8;
+  --l-amber-gold: #FFC83D;
+  --l-gold-hover: #F2B622;
+  --l-gold-soft: #FFF8DC;
+  --l-gold-text: #18181B;
+  --l-blue: #2563EB;
   --l-blue-soft: #EFF6FF;
-  --l-shadow-xs: 0 1px 2px rgba(12, 24, 28, 0.04);
-  --l-shadow-sm: 0 2px 8px rgba(12, 24, 28, 0.06), 0 1px 2px rgba(12, 24, 28, 0.03);
-  --l-shadow-md: 0 8px 24px rgba(12, 24, 28, 0.09), 0 2px 6px rgba(12, 24, 28, 0.04);
-  --l-shadow-lg: 0 20px 44px rgba(12, 24, 28, 0.16), 0 4px 12px rgba(12, 24, 28, 0.06);
-  --l-backdrop: rgba(12, 24, 28, 0.52);
-  --l-scroll-track: #EAEFF1;
-  --l-scroll-thumb: #C2CFD4;
+  --l-shadow-xs: 0 1px 3px rgba(24, 24, 27, 0.04), 0 1px 2px rgba(24, 24, 27, 0.02);
+  --l-shadow-sm: 0 4px 16px rgba(24, 24, 27, 0.05), 0 1px 3px rgba(24, 24, 27, 0.03);
+  --l-shadow-md: 0 12px 32px rgba(24, 24, 27, 0.08), 0 3px 8px rgba(24, 24, 27, 0.04);
+  --l-shadow-lg: 0 24px 56px rgba(24, 24, 27, 0.14), 0 6px 16px rgba(24, 24, 27, 0.05);
+  --l-shadow-float: 0 14px 36px rgba(24, 24, 27, 0.13), 0 3px 10px rgba(24, 24, 27, 0.06);
+  --l-backdrop: rgba(24, 24, 27, 0.46);
+  --l-scroll-track: #F2EFE9;
+  --l-scroll-thumb: #D6D0C5;
 
-  /* Raw Dark Palette (Deep Petrol Teal-Charcoal — Pin 1) */
-  --d-bg-canvas: #0C181C;
-  --d-bg-surface: #132329;
-  --d-bg-subtle: #1B2E35;
-  --d-bg-hover: #213740;
-  --d-bg-active: #27414B;
-  --d-text-primary: #F2F5F6;
-  --d-text-secondary: #9BB0B7;
-  --d-text-muted: #7C959E;
-  --d-border-subtle: #1F353E;
-  --d-border-strong: #324E59;
-  --d-action-primary: #E4DDD4;
-  --d-action-primary-hover: #D6CEC3;
-  --d-action-primary-text: #0C181C;
-  --d-hero-teal: #3F6F7D;
-  --d-hero-teal-deep: #294E59;
-  --d-stone: #DDD6CE;
-  --d-stone-text: #0C181C;
-  --d-emerald: #10B981;
-  --d-emerald-soft: rgba(16, 185, 129, 0.15);
+  /* Raw Dark Palette (Soft Warm Charcoal) */
+  --d-bg-canvas: #141413;
+  --d-bg-surface: #1E1D1B;
+  --d-bg-subtle: #282623;
+  --d-bg-hover: #302E2A;
+  --d-bg-active: #3A3732;
+  --d-text-primary: #FAF9F6;
+  --d-text-secondary: #C6C2B8;
+  --d-text-muted: #9A958B;
+  --d-border-subtle: #2F2D29;
+  --d-border-strong: #44403A;
+  --d-action-primary: #FAF9F6;
+  --d-action-primary-hover: #EAE6DE;
+  --d-action-primary-text: #18181B;
+  --d-hero-teal: #3B6F7D;
+  --d-hero-teal-deep: #274D57;
+  --d-stone: #EAE3D7;
+  --d-stone-text: #18181B;
+  --d-emerald: #34D399;
+  --d-emerald-text: #34D399;
+  --d-emerald-soft: rgba(16, 185, 129, 0.16);
+  --d-coral: #FB923C;
+  --d-coral-soft: rgba(249, 115, 22, 0.16);
   --d-rose: #F87171;
-  --d-rose-soft: rgba(248, 113, 113, 0.15);
-  --d-amber: #F4BE4F;
-  --d-amber-soft: rgba(244, 190, 79, 0.16);
-  --d-amber-gold: #F4BE4F;
+  --d-rose-soft: rgba(239, 68, 68, 0.16);
+  --d-amber: #FBBF24;
+  --d-amber-soft: rgba(251, 191, 36, 0.16);
+  --d-amber-gold: #FFC83D;
+  --d-gold-hover: #FFD35E;
+  --d-gold-soft: rgba(255, 200, 61, 0.16);
+  --d-gold-text: #18181B;
   --d-blue: #60A5FA;
-  --d-blue-soft: rgba(96, 165, 250, 0.15);
-  --d-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
-  --d-shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.36);
-  --d-shadow-md: 0 12px 28px rgba(0, 0, 0, 0.48);
-  --d-shadow-lg: 0 24px 52px rgba(0, 0, 0, 0.65);
-  --d-backdrop: rgba(4, 10, 12, 0.74);
-  --d-scroll-track: #132329;
-  --d-scroll-thumb: #324E59;
+  --d-blue-soft: rgba(96, 165, 250, 0.16);
+  --d-shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.30);
+  --d-shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.38);
+  --d-shadow-md: 0 14px 34px rgba(0, 0, 0, 0.50);
+  --d-shadow-lg: 0 26px 58px rgba(0, 0, 0, 0.68);
+  --d-shadow-float: 0 16px 40px rgba(0, 0, 0, 0.58), 0 4px 12px rgba(0, 0, 0, 0.36);
+  --d-backdrop: rgba(8, 8, 7, 0.74);
+  --d-scroll-track: #1E1D1B;
+  --d-scroll-thumb: #44403A;
 
   /* Semantic Fallback Defaults (Light) */
   --bg-canvas: var(--l-bg-canvas);
@@ -96,24 +111,31 @@
   --action-primary-hover: var(--l-action-primary-hover);
   --action-primary-text: var(--l-action-primary-text);
   --accent-primary: var(--l-hero-teal);
-  --accent-primary-soft: rgba(59, 106, 120, 0.14);
+  --accent-primary-soft: rgba(47, 102, 115, 0.13);
   --hero-teal: var(--l-hero-teal);
   --hero-teal-deep: var(--l-hero-teal-deep);
   --surface-stone: var(--l-stone);
   --surface-stone-text: var(--l-stone-text);
   --accent-emerald: var(--l-emerald);
+  --accent-emerald-text: var(--l-emerald-text);
   --accent-emerald-soft: var(--l-emerald-soft);
+  --accent-coral: var(--l-coral);
+  --accent-coral-soft: var(--l-coral-soft);
   --accent-rose: var(--l-rose);
   --accent-rose-soft: var(--l-rose-soft);
   --accent-amber: var(--l-amber);
   --accent-amber-soft: var(--l-amber-soft);
   --accent-gold: var(--l-amber-gold);
+  --accent-gold-hover: var(--l-gold-hover);
+  --accent-gold-soft: var(--l-gold-soft);
+  --accent-gold-text: var(--l-gold-text);
   --accent-blue: var(--l-blue);
   --accent-blue-soft: var(--l-blue-soft);
   --shadow-xs: var(--l-shadow-xs);
   --shadow-sm: var(--l-shadow-sm);
   --shadow-md: var(--l-shadow-md);
   --shadow-lg: var(--l-shadow-lg);
+  --shadow-float: var(--l-shadow-float);
   --backdrop-color: var(--l-backdrop);
   --scroll-track: var(--l-scroll-track);
   --scroll-thumb: var(--l-scroll-thumb);
@@ -128,11 +150,13 @@
   --space-8: 32px;
   --space-10: 40px;
 
-  /* Radii */
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
+  /* Radii (Human-Sense Soft Rounded Scale) */
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-2xl: 28px;
+  --radius-3xl: 24px;
   --radius-full: 9999px;
 
   /* Motion */
@@ -153,6 +177,7 @@
   --shadow-sm: var(--d-shadow-sm);
   --shadow-md: var(--d-shadow-md);
   --shadow-lg: var(--d-shadow-lg);
+  --shadow-float: var(--d-shadow-float);
 }
 
 :root:has(> head > meta[name="color-scheme"][content="light"]) {
@@ -161,6 +186,7 @@
   --shadow-sm: var(--l-shadow-sm);
   --shadow-md: var(--l-shadow-md);
   --shadow-lg: var(--l-shadow-lg);
+  --shadow-float: var(--l-shadow-float);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -179,24 +205,31 @@
     --action-primary-hover: var(--d-action-primary-hover);
     --action-primary-text: var(--d-action-primary-text);
     --accent-primary: var(--d-hero-teal);
-    --accent-primary-soft: rgba(63, 111, 125, 0.2);
+    --accent-primary-soft: rgba(59, 111, 125, 0.22);
     --hero-teal: var(--d-hero-teal);
     --hero-teal-deep: var(--d-hero-teal-deep);
     --surface-stone: var(--d-stone);
     --surface-stone-text: var(--d-stone-text);
     --accent-emerald: var(--d-emerald);
+    --accent-emerald-text: var(--d-emerald-text);
     --accent-emerald-soft: var(--d-emerald-soft);
+    --accent-coral: var(--d-coral);
+    --accent-coral-soft: var(--d-coral-soft);
     --accent-rose: var(--d-rose);
     --accent-rose-soft: var(--d-rose-soft);
     --accent-amber: var(--d-amber);
     --accent-amber-soft: var(--d-amber-soft);
     --accent-gold: var(--d-amber-gold);
+    --accent-gold-hover: var(--d-gold-hover);
+    --accent-gold-soft: var(--d-gold-soft);
+    --accent-gold-text: var(--d-gold-text);
     --accent-blue: var(--d-blue);
     --accent-blue-soft: var(--d-blue-soft);
     --shadow-xs: var(--d-shadow-xs);
     --shadow-sm: var(--d-shadow-sm);
     --shadow-md: var(--d-shadow-md);
     --shadow-lg: var(--d-shadow-lg);
+    --shadow-float: var(--d-shadow-float);
     --backdrop-color: var(--d-backdrop);
     --scroll-track: var(--d-scroll-track);
     --scroll-thumb: var(--d-scroll-thumb);
@@ -220,18 +253,24 @@
     --action-primary-hover: light-dark(var(--l-action-primary-hover), var(--d-action-primary-hover));
     --action-primary-text: light-dark(var(--l-action-primary-text), var(--d-action-primary-text));
     --accent-primary: light-dark(var(--l-hero-teal), var(--d-hero-teal));
-    --accent-primary-soft: light-dark(rgba(59, 106, 120, 0.14), rgba(63, 111, 125, 0.22));
+    --accent-primary-soft: light-dark(rgba(47, 102, 115, 0.13), rgba(59, 111, 125, 0.22));
     --hero-teal: light-dark(var(--l-hero-teal), var(--d-hero-teal));
     --hero-teal-deep: light-dark(var(--l-hero-teal-deep), var(--d-hero-teal-deep));
     --surface-stone: light-dark(var(--l-stone), var(--d-stone));
     --surface-stone-text: light-dark(var(--l-stone-text), var(--d-stone-text));
     --accent-emerald: light-dark(var(--l-emerald), var(--d-emerald));
+    --accent-emerald-text: light-dark(var(--l-emerald-text), var(--d-emerald-text));
     --accent-emerald-soft: light-dark(var(--l-emerald-soft), var(--d-emerald-soft));
+    --accent-coral: light-dark(var(--l-coral), var(--d-coral));
+    --accent-coral-soft: light-dark(var(--l-coral-soft), var(--d-coral-soft));
     --accent-rose: light-dark(var(--l-rose), var(--d-rose));
     --accent-rose-soft: light-dark(var(--l-rose-soft), var(--d-rose-soft));
     --accent-amber: light-dark(var(--l-amber), var(--d-amber));
     --accent-amber-soft: light-dark(var(--l-amber-soft), var(--d-amber-soft));
     --accent-gold: light-dark(var(--l-amber-gold), var(--d-amber-gold));
+    --accent-gold-hover: light-dark(var(--l-gold-hover), var(--d-gold-hover));
+    --accent-gold-soft: light-dark(var(--l-gold-soft), var(--d-gold-soft));
+    --accent-gold-text: light-dark(var(--l-gold-text), var(--d-gold-text));
     --accent-blue: light-dark(var(--l-blue), var(--d-blue));
     --accent-blue-soft: light-dark(var(--l-blue-soft), var(--d-blue-soft));
     --backdrop-color: light-dark(var(--l-backdrop), var(--d-backdrop));
