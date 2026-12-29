@@ -25,15 +25,18 @@ export async function compressImageToDataUrl(
   return canvas.toDataURL('image/jpeg', Math.min(0.8, quality));
 }
 
+const MAX_RECEIPT_BASE64_CHARS = 4_500_000;
+
 export async function compressReceiptImage(
   file: File | Blob,
-  maxWidth = 1280,
-  quality = 0.82
+  maxSide = 2000,
+  quality = 0.88
 ): Promise<{ base64: string; dataUrl: string; mimeType: string }> {
   const img = await loadImageFromFile(file);
   const srcW = img.naturalWidth || img.width;
   const srcH = img.naturalHeight || img.height;
-  const scale = srcW > maxWidth ? maxWidth / srcW : 1;
+  const longestSide = Math.max(srcW, srcH);
+  const scale = longestSide > maxSide ? maxSide / longestSide : 1;
   const targetW = Math.max(1, Math.round(srcW * scale));
   const targetH = Math.max(1, Math.round(srcH * scale));
 
@@ -43,13 +46,25 @@ export async function compressReceiptImage(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas tidak tersedia.');
 
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, targetW, targetH);
   ctx.drawImage(img, 0, 0, targetW, targetH);
 
   const mimeType = 'image/jpeg';
-  const dataUrl = canvas.toDataURL(mimeType, quality);
-  const base64 = dataUrl.split(',')[1] ?? '';
+  let dataUrl = canvas.toDataURL(mimeType, quality);
+  let base64 = dataUrl.split(',')[1] ?? '';
+
+  if (base64.length > MAX_RECEIPT_BASE64_CHARS) {
+    dataUrl = canvas.toDataURL(mimeType, 0.78);
+    base64 = dataUrl.split(',')[1] ?? '';
+  }
+  if (base64.length > MAX_RECEIPT_BASE64_CHARS) {
+    dataUrl = canvas.toDataURL(mimeType, 0.68);
+    base64 = dataUrl.split(',')[1] ?? '';
+  }
+
   return { base64, dataUrl, mimeType };
 }
 

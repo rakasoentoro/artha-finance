@@ -5,6 +5,7 @@ import {
   Camera,
   CaretDoubleRight,
   Check,
+  CheckCircle,
   Image as ImageIcon,
   Lightning,
   LightningSlash,
@@ -22,7 +23,11 @@ import { BrandLogo } from './BrandLogo';
 import { AccountTypeIcon, CategoryIcon } from './IconResolver';
 import { useFinance } from '../context/FinanceContext';
 import { compressReceiptImage } from '../utils/image';
-import { parseReceiptText, type ReceiptLineItem } from '../utils/receiptParser';
+import {
+  evaluateReceiptCrossCheck,
+  parseReceiptText,
+  type ReceiptLineItem,
+} from '../utils/receiptParser';
 import { formatCurrency, getAccountBalance, getTodayYMD } from '../utils/format';
 import type { TransactionCelebrationPayload } from './motion/TransactionSuccessOverlay';
 
@@ -334,6 +339,9 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
   const [description, setDescription] = useState('');
   const [date, setDate] = useState(getTodayYMD());
   const [discount, setDiscount] = useState<number>(0);
+  const [tax, setTax] = useState<number>(0);
+  const [serviceCharge, setServiceCharge] = useState<number>(0);
+  const [rounding, setRounding] = useState<number>(0);
   const [categoryId, setCategoryId] = useState('cat-shopping');
   const [suggestedCategoryId, setSuggestedCategoryId] = useState<string | null>(null);
   const [accountId, setAccountId] = useState(defaultAccountId);
@@ -403,6 +411,9 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
       setDescription('');
       setDate(getTodayYMD());
       setDiscount(0);
+      setTax(0);
+      setServiceCharge(0);
+      setRounding(0);
       setCategoryId(expenseCategories.find((c) => c.id === 'cat-shopping')?.id ?? expenseCategories[0]?.id ?? 'cat-shopping');
       setSuggestedCategoryId(null);
       setAccountId(defaultAccountId);
@@ -604,7 +615,7 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
       setPreviewUrl(immediateUrl);
 
       try {
-        const { base64, dataUrl, mimeType } = await compressReceiptImage(file, 1440, 0.85);
+        const { base64, dataUrl, mimeType } = await compressReceiptImage(file, 2000, 0.88);
         if (scanTokenRef.current !== token) {
           URL.revokeObjectURL(immediateUrl);
           return;
@@ -627,23 +638,71 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
               useClientOcr?: boolean;
               data?: {
                 amount?: number;
+                total_amount?: number;
                 merchant?: string;
                 date?: string;
                 discount?: number;
+                tax?: number;
+                serviceCharge?: number;
+                rounding?: number;
                 description?: string;
                 categoryId?: string;
-                items?: ReceiptLineItem[];
+                items?: Array<{
+                  name?: unknown;
+                  qty?: unknown;
+                  unit_price?: unknown;
+                  subtotal?: unknown;
+                  price?: unknown;
+                }>;
               };
             };
 
             if (json.ok && json.data) {
               const d = json.data;
-              setAmount(typeof d.amount === 'number' && d.amount > 0 ? d.amount : '');
+              const rawTotal = typeof d.total_amount === 'number' ? d.total_amount : d.amount;
+              setAmount(typeof rawTotal === 'number' && rawTotal > 0 ? Math.round(rawTotal) : '');
               setMerchant(d.merchant ?? '');
               setDescription(d.description ?? (d.merchant ? `Belanja di ${d.merchant}` : ''));
               setDate(d.date ?? getTodayYMD());
-              setDiscount(typeof d.discount === 'number' && d.discount > 0 ? d.discount : 0);
-              setItems(Array.isArray(d.items) ? d.items : []);
+              setDiscount(typeof d.discount === 'number' && d.discount > 0 ? Math.round(d.discount) : 0);
+              setTax(typeof d.tax === 'number' && Number.isFinite(d.tax) && d.tax > 0 ? Math.round(d.tax) : 0);
+              setServiceCharge(
+                typeof d.serviceCharge === 'number' && Number.isFinite(d.serviceCharge) && d.serviceCharge > 0
+                  ? Math.round(d.serviceCharge)
+                  : 0
+              );
+              setRounding(
+                typeof d.rounding === 'number' && Number.isFinite(d.rounding) ? Math.round(d.rounding) : 0
+              );
+
+              const normalizedItems: ReceiptLineItem[] = Array.isArray(d.items)
+                ? d.items
+                    .map((it) => {
+                      const name = typeof it?.name === 'string' ? it.name.trim().slice(0, 80) : '';
+                      const qty =
+                        typeof it?.qty === 'number' && Number.isFinite(it.qty)
+                          ? Math.min(999, Math.max(1, Math.round(it.qty)))
+                          : 1;
+                      const rawSub =
+                        typeof it?.subtotal === 'number' && Number.isFinite(it.subtotal)
+                          ? it.subtotal
+                          : typeof it?.price === 'number' && Number.isFinite(it.price)
+                            ? it.price
+                            : 0;
+                      const subtotal = Math.max(0, Math.round(rawSub));
+                      const rawUnit =
+                        typeof it?.unit_price === 'number' && Number.isFinite(it.unit_price)
+                          ? it.unit_price
+                          : subtotal > 0
+                            ? subtotal / qty
+                            : 0;
+                      const unitPrice = Math.max(0, Math.round(rawUnit));
+                      return { name, qty, unit_price: unitPrice, subtotal, price: subtotal };
+                    })
+                    .filter((it) => it.name.length > 0)
+                : [];
+
+              setItems(normalizedItems);
               if (d.categoryId && expenseCategories.some((c) => c.id === d.categoryId)) {
                 setCategoryId(d.categoryId);
                 setSuggestedCategoryId(d.categoryId);
@@ -681,6 +740,11 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
           setDescription(parsed.description ?? (parsed.merchant ? `Belanja di ${parsed.merchant}` : ''));
           setDate(parsed.date ?? getTodayYMD());
           setDiscount(typeof parsed.discount === 'number' && parsed.discount > 0 ? parsed.discount : 0);
+          setTax(typeof parsed.tax === 'number' && parsed.tax > 0 ? parsed.tax : 0);
+          setServiceCharge(
+            typeof parsed.serviceCharge === 'number' && parsed.serviceCharge > 0 ? parsed.serviceCharge : 0
+          );
+          setRounding(typeof parsed.rounding === 'number' ? parsed.rounding : 0);
           setItems(parsed.items);
           if (parsed.categoryId && expenseCategories.some((c) => c.id === parsed.categoryId)) {
             setCategoryId(parsed.categoryId);
@@ -727,7 +791,7 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
           }
         },
         'image/jpeg',
-        0.9
+        0.92
       );
       return;
     }
@@ -752,6 +816,9 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
     setValidationError(null);
     setScanError(null);
     setScanProgress(null);
+    setTax(0);
+    setServiceCharge(0);
+    setRounding(0);
     setCameraState('loading');
     setStage('camera');
     setPreviewUrl(null);
@@ -770,7 +837,16 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
     const parsedQty = Math.min(999, Math.max(1, Math.round(Number(newItemQty) || 1)));
     const parsedPrice = typeof newItemPrice === 'number' && newItemPrice >= 0 ? Math.round(newItemPrice) : 0;
     if (!cleanName) return;
-    setItems((prev) => [...prev, { name: cleanName, qty: parsedQty, price: parsedPrice }]);
+    setItems((prev) => [
+      ...prev,
+      {
+        name: cleanName,
+        qty: parsedQty,
+        unit_price: Math.round(parsedPrice / parsedQty),
+        subtotal: parsedPrice,
+        price: parsedPrice,
+      },
+    ]);
     setNewItemName('');
     setNewItemQty('1');
     setNewItemPrice('');
@@ -781,21 +857,20 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
     setItems((prev) => prev.filter((_, idx) => idx !== index));
   };
 
-  const itemsSubtotal = useMemo(
-    () => items.reduce((sum, item) => sum + (Number.isFinite(item.price) ? item.price : 0), 0),
-    [items]
+  const crossCheck = useMemo(
+    () =>
+      evaluateReceiptCrossCheck({
+        items,
+        totalAmount: typeof amount === 'number' ? amount : null,
+        discount,
+        tax,
+        serviceCharge,
+        rounding,
+      }),
+    [items, amount, discount, tax, serviceCharge, rounding]
   );
 
-  const computedNetTotal = useMemo(() => {
-    if (items.length === 0) return 0;
-    return Math.max(0, itemsSubtotal - discount);
-  }, [items.length, itemsSubtotal, discount]);
-
-  const showMatchTotalHint =
-    items.length > 0 &&
-    computedNetTotal > 0 &&
-    typeof amount === 'number' &&
-    Math.abs(computedNetTotal - amount) >= 100;
+  const showMatchTotalHint = crossCheck.status === 'mismatch' && crossCheck.expectedTotal > 0;
 
   const handleSlideSaveAttempt = useCallback((): boolean => {
     const parsedAmount = typeof amount === 'number' ? Math.round(amount) : 0;
@@ -1153,12 +1228,31 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
                     className="review-amount-input mono-num"
                     placeholder="Rp 0"
                   />
-                  {discount > 0 && (
-                    <div className="review-discount-chip">
-                      <Tag size={13} weight="fill" aria-hidden="true" />
-                      <span>
-                        Hemat / Diskon {formatCurrency(discount, state.settings.currency, false)}
-                      </span>
+                  {(discount > 0 || crossCheck.status !== 'no_items') && (
+                    <div className="review-hero-badges">
+                      {crossCheck.status === 'matched' && (
+                        <span className="review-crosscheck-badge is-matched">
+                          <CheckCircle size={13} weight="fill" aria-hidden="true" />
+                          <span>Cocok dengan rincian di struk</span>
+                        </span>
+                      )}
+                      {crossCheck.status === 'mismatch' && (
+                        <span className="review-crosscheck-badge is-mismatch">
+                          <WarningCircle size={13} weight="fill" aria-hidden="true" />
+                          <span>
+                            Selisih{' '}
+                            {formatCurrency(Math.abs(crossCheck.difference), state.settings.currency, false)}
+                          </span>
+                        </span>
+                      )}
+                      {discount > 0 && (
+                        <div className="review-discount-chip">
+                          <Tag size={13} weight="fill" aria-hidden="true" />
+                          <span>
+                            Hemat / Diskon {formatCurrency(discount, state.settings.currency, false)}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1340,9 +1434,9 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
                       <button
                         type="button"
                         className="review-match-btn"
-                        onClick={() => setAmount(computedNetTotal)}
+                        onClick={() => setAmount(crossCheck.expectedTotal)}
                       >
-                        Cocokkan {formatCurrency(computedNetTotal, state.settings.currency, false)}
+                        Cocokkan {formatCurrency(crossCheck.expectedTotal, state.settings.currency, false)}
                       </button>
                     )}
                     <button
@@ -1355,6 +1449,17 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
                     </button>
                   </div>
                 </div>
+
+                {crossCheck.status === 'mismatch' && (
+                  <div className="review-crosscheck-callout" role="status">
+                    <WarningCircle size={16} weight="fill" aria-hidden="true" />
+                    <span>
+                      {crossCheck.difference > 0
+                        ? `Total Belanja lebih besar ${formatCurrency(crossCheck.difference, state.settings.currency, false)} dari total rincian (${formatCurrency(crossCheck.expectedTotal, state.settings.currency, false)}). Kemungkinan ada item atau biaya yang belum terbaca di struk.`
+                        : `Total rincian (${formatCurrency(crossCheck.expectedTotal, state.settings.currency, false)}) lebih besar ${formatCurrency(Math.abs(crossCheck.difference), state.settings.currency, false)} dari Total Belanja. Periksa kembali diskon atau harga item.`}
+                    </span>
+                  </div>
+                )}
 
                 {addingItem && (
                   <form className="review-add-item-form" onSubmit={handleAddItem}>
@@ -1391,58 +1496,173 @@ export function ReceiptScannerModal({ open, onClose, onTransactionSaved }: Recei
                   </form>
                 )}
 
-                {items.length === 0 && discount <= 0 && !addingItem ? (
+                {items.length === 0 &&
+                discount <= 0 &&
+                tax <= 0 &&
+                serviceCharge <= 0 &&
+                rounding === 0 &&
+                !addingItem ? (
                   <p className="review-empty-items">
                     Rincian item belum terdeteksi otomatis. Kamu tetap bisa langsung menyimpan atau menambah item secara manual.
                   </p>
                 ) : (
-                  <ul className="review-items-list">
-                    {items.map((item, idx) => (
-                      <li key={`${item.name}-${idx}`} className="review-item-row">
-                        <div className="review-item-info">
-                          <span className="review-item-qty mono-num">{item.qty}×</span>
-                          <span className="review-item-name">{item.name}</span>
-                        </div>
-                        <div className="review-item-right">
-                          <span className="review-item-price mono-num">
-                            {item.price > 0
-                              ? formatCurrency(item.price, state.settings.currency, false)
-                              : '—'}
-                          </span>
-                          <button
-                            type="button"
-                            className="review-item-del"
-                            onClick={() => handleRemoveItem(idx)}
-                            aria-label={`Hapus item ${item.name}`}
-                          >
-                            <Trash size={14} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </li>
-                    ))}
+                  <>
+                    <ul className="review-items-list">
+                      {items.map((item, idx) => (
+                        <li key={`${item.name}-${idx}`} className="review-item-row">
+                          <div className="review-item-info">
+                            <span className="review-item-qty mono-num">{item.qty}×</span>
+                            <div className="review-item-text">
+                              <span className="review-item-name">{item.name}</span>
+                              {item.qty > 1 && item.unit_price > 0 && (
+                                <span className="review-item-unit mono-num">
+                                  @ {formatCurrency(item.unit_price, state.settings.currency, false)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="review-item-right">
+                            <span className="review-item-price mono-num">
+                              {item.subtotal > 0
+                                ? formatCurrency(item.subtotal, state.settings.currency, false)
+                                : '—'}
+                            </span>
+                            <button
+                              type="button"
+                              className="review-item-del"
+                              onClick={() => handleRemoveItem(idx)}
+                              aria-label={`Hapus item ${item.name}`}
+                            >
+                              <Trash size={14} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </li>
+                      ))}
 
-                    {discount > 0 && (
-                      <li className="review-item-row is-discount">
-                        <div className="review-item-info">
-                          <Tag size={14} weight="fill" aria-hidden="true" />
-                          <span className="review-item-name">Diskon / Voucher</span>
+                      {discount > 0 && (
+                        <li className="review-item-row is-discount">
+                          <div className="review-item-info">
+                            <Tag size={14} weight="fill" aria-hidden="true" />
+                            <span className="review-item-name">Diskon / Voucher</span>
+                          </div>
+                          <div className="review-item-right">
+                            <span className="review-item-price mono-num">
+                              -{formatCurrency(discount, state.settings.currency, false)}
+                            </span>
+                            <button
+                              type="button"
+                              className="review-item-del"
+                              onClick={() => setDiscount(0)}
+                              aria-label="Hapus potongan diskon"
+                            >
+                              <X size={14} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </li>
+                      )}
+
+                      {serviceCharge > 0 && (
+                        <li className="review-item-row is-adjustment">
+                          <div className="review-item-info">
+                            <Receipt size={14} aria-hidden="true" />
+                            <span className="review-item-name">Biaya Layanan</span>
+                          </div>
+                          <div className="review-item-right">
+                            <span className="review-item-price mono-num">
+                              +{formatCurrency(serviceCharge, state.settings.currency, false)}
+                            </span>
+                            <button
+                              type="button"
+                              className="review-item-del"
+                              onClick={() => setServiceCharge(0)}
+                              aria-label="Hapus biaya layanan"
+                            >
+                              <X size={14} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </li>
+                      )}
+
+                      {tax > 0 && (
+                        <li className="review-item-row is-adjustment">
+                          <div className="review-item-info">
+                            <Receipt size={14} aria-hidden="true" />
+                            <span className="review-item-name">Pajak / PPN / PB1</span>
+                          </div>
+                          <div className="review-item-right">
+                            <span className="review-item-price mono-num">
+                              +{formatCurrency(tax, state.settings.currency, false)}
+                            </span>
+                            <button
+                              type="button"
+                              className="review-item-del"
+                              onClick={() => setTax(0)}
+                              aria-label="Hapus pajak"
+                            >
+                              <X size={14} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </li>
+                      )}
+
+                      {rounding !== 0 && (
+                        <li className="review-item-row is-adjustment">
+                          <div className="review-item-info">
+                            <Receipt size={14} aria-hidden="true" />
+                            <span className="review-item-name">Pembulatan</span>
+                          </div>
+                          <div className="review-item-right">
+                            <span className="review-item-price mono-num">
+                              {rounding > 0 ? '+' : '-'}
+                              {formatCurrency(Math.abs(rounding), state.settings.currency, false)}
+                            </span>
+                            <button
+                              type="button"
+                              className="review-item-del"
+                              onClick={() => setRounding(0)}
+                              aria-label="Hapus pembulatan"
+                            >
+                              <X size={14} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </li>
+                      )}
+                    </ul>
+
+                    {items.length > 0 && (
+                      <div className="review-items-summary">
+                        <div className="review-summary-row">
+                          <span>Subtotal Item</span>
+                          <strong className="mono-num">
+                            {formatCurrency(crossCheck.itemsSum, state.settings.currency, false)}
+                          </strong>
                         </div>
-                        <div className="review-item-right">
-                          <span className="review-item-price mono-num">
-                            -{formatCurrency(discount, state.settings.currency, false)}
-                          </span>
-                          <button
-                            type="button"
-                            className="review-item-del"
-                            onClick={() => setDiscount(0)}
-                            aria-label="Hapus potongan diskon"
-                          >
-                            <X size={14} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </li>
+                        {crossCheck.hasAdjustments && (
+                          <div className="review-summary-row is-total">
+                            <span>Total Rincian</span>
+                            <strong className="mono-num">
+                              {formatCurrency(crossCheck.expectedTotal, state.settings.currency, false)}
+                            </strong>
+                          </div>
+                        )}
+                        {crossCheck.status === 'matched' && (
+                          <div className="review-summary-status is-matched">
+                            <CheckCircle size={13} weight="fill" aria-hidden="true" />
+                            <span>Cocok dengan rincian di struk</span>
+                          </div>
+                        )}
+                        {crossCheck.status === 'mismatch' && (
+                          <div className="review-summary-status is-mismatch">
+                            <WarningCircle size={13} weight="fill" aria-hidden="true" />
+                            <span>
+                              Selisih{' '}
+                              {formatCurrency(Math.abs(crossCheck.difference), state.settings.currency, false)} dari Total Belanja
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     )}
-                  </ul>
+                  </>
                 )}
               </section>
             </div>

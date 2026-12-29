@@ -2707,6 +2707,13 @@ dialog.scanner-dialog::backdrop {
 }
 
 .scanner-frame.is-scanning {
+  width: auto;
+  height: auto;
+  min-width: 96px;
+  min-height: 96px;
+  max-width: 90vw;
+  max-height: 65dvh;
+  padding: 6px;
   box-shadow: 0 0 0 9999px rgba(5, 10, 13, 0.58);
 }
 
@@ -2801,18 +2808,25 @@ dialog.scanner-dialog::backdrop {
 /* Captured photo + animated laser line */
 .scanner-photo-wrap {
   position: relative;
-  width: calc(100% - 12px);
-  height: calc(100% - 12px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
   border-radius: 16px;
   overflow: hidden;
   background: #0C181C;
 }
 
 .scanner-captured-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
   display: block;
+  width: auto;
+  height: auto;
+  max-width: calc(90vw - 12px);
+  max-height: calc(65dvh - 12px);
+  object-fit: contain;
 }
 
 @keyframes scannerLaserSweep {
@@ -3182,6 +3196,14 @@ dialog.scanner-dialog::backdrop {
   border-color: var(--accent-primary);
 }
 
+.review-hero-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
 .review-discount-chip {
   display: inline-flex;
   align-items: center;
@@ -3190,9 +3212,33 @@ dialog.scanner-dialog::backdrop {
   padding: 4px 9px;
   border-radius: 999px;
   background: var(--accent-emerald-soft);
-  color: var(--accent-emerald);
+  color: var(--accent-emerald-text);
   font-size: 0.72rem;
   font-weight: 700;
+}
+
+.review-crosscheck-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.review-crosscheck-badge.is-matched {
+  background: var(--accent-emerald-soft);
+  color: var(--accent-emerald-text);
+  border: 1px solid color-mix(in srgb, var(--accent-emerald) 28%, transparent);
+}
+
+.review-crosscheck-badge.is-mismatch {
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber);
+  border: 1px solid color-mix(in srgb, var(--accent-amber) 32%, transparent);
 }
 
 .review-thumb-col {
@@ -3531,6 +3577,25 @@ dialog.scanner-dialog::backdrop {
   line-height: 1.5;
 }
 
+.review-crosscheck-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--accent-amber-soft);
+  border: 1px solid color-mix(in srgb, var(--accent-amber) 28%, transparent);
+  color: var(--accent-amber);
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.review-crosscheck-callout svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
 .review-items-list {
   list-style: none;
   margin: 0;
@@ -3555,7 +3620,12 @@ dialog.scanner-dialog::backdrop {
 }
 
 .review-item-row.is-discount {
-  color: var(--accent-emerald);
+  color: var(--accent-emerald-text);
+  font-weight: 600;
+}
+
+.review-item-row.is-adjustment {
+  color: var(--text-secondary);
   font-weight: 600;
 }
 
@@ -3574,9 +3644,68 @@ dialog.scanner-dialog::backdrop {
   flex-shrink: 0;
 }
 
+.review-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
 .review-item-name {
   min-width: 0;
   word-break: break-word;
+}
+
+.review-item-unit {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.review-items-summary {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.review-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.review-summary-row strong {
+  color: var(--text-primary);
+  font-size: 0.8rem;
+}
+
+.review-summary-row.is-total {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.review-summary-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.review-summary-status.is-matched {
+  color: var(--accent-emerald-text);
+}
+
+.review-summary-status.is-mismatch {
+  color: var(--accent-amber);
 }
 
 .review-item-right {
@@ -3774,8 +3903,16 @@ dialog.scanner-dialog::backdrop {
 }
 
 @media (max-height: 680px) {
-  .scanner-frame {
+  .scanner-frame:not(.is-scanning) {
     height: min(46dvh, 360px);
+  }
+
+  .scanner-frame.is-scanning {
+    max-height: 58dvh;
+  }
+
+  .scanner-frame.is-scanning .scanner-captured-img {
+    max-height: calc(58dvh - 12px);
   }
 
   .scanner-bottombar {
